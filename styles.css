@@ -76,7 +76,7 @@ button{font:inherit;color:inherit;background:none;border:0;padding:0;cursor:poin
 .colors .e-whisper{color:var(--c-whisper);font-style:italic;font-weight:500}
 /* inflection (also hidden when colours are off, so plain text is truly plain) */
 .colors .st{font-weight:900;text-decoration:underline;text-decoration-thickness:.09em;text-underline-offset:.14em}
-.colors .ar{font-style:normal;font-size:.7em;vertical-align:.25em;margin-left:.06em;color:#ff6ad5;font-weight:900}
+.colors .ar{font-style:normal;font-size:.85em;vertical-align:.18em;margin-left:.06em;color:#ff6ad5;font-weight:900}
 .colors .pz{display:inline-block;width:.55em;height:.9em;vertical-align:-.1em;margin:0 .12em;border-left:.09em solid rgba(255,255,255,.55)}
 .colors .pz.beat{width:1.3em;border-left:.09em solid rgba(255,255,255,.75);border-right:.09em solid rgba(255,255,255,.75);margin:0 .22em;height:.9em}
 .plain .ar,.plain .pz{display:none}
