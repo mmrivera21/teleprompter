@@ -1,0 +1,152 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Teleprompter</title>
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<meta name="theme-color" content="#000000">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Prompter">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icons/icon-192.png">
+<link rel="apple-touch-icon" href="icons/icon-180.png">
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+
+<!-- ============ LIBRARY ============ -->
+<main id="lib" class="view">
+  <header class="libhead">
+    <div class="libtop">
+      <h1>Teleprompter</h1>
+      <div class="libbtns">
+        <button id="btnTakes" class="ibtn" aria-label="Saved takes">🎞<span id="takeCount" class="dot" hidden></span></button>
+        <button id="btnLegend" class="ibtn" aria-label="Legend">🎨</button>
+        <button id="btnSettings" class="ibtn" aria-label="Settings">⚙️</button>
+      </div>
+    </div>
+    <input id="search" type="search" placeholder="Search scripts…" autocomplete="off" enterkeyhint="search">
+    <div class="libmeta"><span id="libCount"></span> <span id="libUpdated"></span></div>
+  </header>
+  <ul id="list" class="list"></ul>
+  <p id="libEmpty" class="empty" hidden>No scripts match.</p>
+</main>
+
+<!-- ============ RECORD / PROMPTER ============ -->
+<section id="rec" class="view" hidden>
+  <video id="cam" playsinline muted autoplay></video>
+  <div id="nocam" class="nocam" hidden>Prompter only (no camera)</div>
+
+  <div class="topbar">
+    <div class="toprow">
+      <button id="btnBack" class="ibtn" aria-label="Back">←</button>
+      <div class="titlebox"><div id="rTitle" class="rtitle"></div><div id="rMeta" class="rmeta"></div></div>
+      <div id="timer" class="timer">0:00</div>
+    </div>
+    <div class="inforow">
+      <div id="info" class="info">camera off</div>
+      <div id="meter" class="meter" title="Mic level"><i id="meterBar"></i><i id="meterPeak"></i></div>
+    </div>
+  </div>
+
+  <div id="prompt" class="prompt">
+    <div id="scroller" class="scroller"><div id="content" class="content"></div></div>
+    <div id="pausedTag" class="pausedtag" hidden>⏸ paused — tap to scroll</div>
+    <div id="flash" class="flash" hidden></div>
+  </div>
+
+  <div id="count" class="countdown" hidden></div>
+  <div id="warn" class="warn" hidden></div>
+
+  <div class="bottom">
+    <div class="quick">
+      <button id="fMinus" class="qbtn">A−</button>
+      <button id="fPlus" class="qbtn">A+</button>
+      <span class="sep"></span>
+      <button id="sMinus" class="qbtn">−</button>
+      <span id="sVal" class="qval">160 wpm</span>
+      <button id="sPlus" class="qbtn">+</button>
+      <span class="sep"></span>
+      <button id="btnPlay" class="qbtn">▶</button>
+      <button id="btnTop" class="qbtn" aria-label="Back to top">⏮</button>
+    </div>
+    <div class="ctrl">
+      <button id="btnFlip" class="ibtn big" aria-label="Flip camera">🔄</button>
+      <button id="btnRec" class="recbtn" aria-label="Record"><i></i></button>
+      <button id="btnRecSettings" class="ibtn big" aria-label="Settings">⚙️</button>
+    </div>
+  </div>
+</section>
+
+<!-- ============ REVIEW ============ -->
+<section id="review" class="view overlay" hidden>
+  <div class="revbox">
+    <video id="revVideo" playsinline controls></video>
+    <div id="revInfo" class="revinfo"></div>
+    <div class="revbtns">
+      <button id="btnShare" class="btn primary">Save / Share</button>
+      <button id="btnRetake" class="btn">Retake</button>
+      <button id="btnDownload" class="btn">Download file</button>
+      <button id="btnRevClose" class="btn ghost">Close (keep take)</button>
+    </div>
+    <p id="revNote" class="note"></p>
+  </div>
+</section>
+
+<!-- ============ SHEETS ============ -->
+<section id="settings" class="sheet" hidden>
+  <div class="sheetbox">
+    <div class="sheethead"><h2>Settings</h2><button class="ibtn closeSheet" aria-label="Close">✕</button></div>
+    <div class="grp">
+      <label class="row">Scroll speed <output id="oWpm"></output><input id="inWpm" type="range" min="60" max="260" step="5"></label>
+      <label class="row">Font size <output id="oFont"></output><input id="inFont" type="range" min="18" max="64" step="1"></label>
+      <label class="row">Text area height <output id="oHeight"></output><input id="inHeight" type="range" min="25" max="70" step="1"></label>
+      <label class="row">Text background <output id="oBg"></output><input id="inBg" type="range" min="0" max="85" step="5"></label>
+    </div>
+    <div class="grp">
+      <label class="row chk"><span>Mirror text (for a glass teleprompter)</span><input id="inMirror" type="checkbox"></label>
+      <label class="row chk"><span>Color-code emotion &amp; inflection</span><input id="inColors" type="checkbox"></label>
+      <label class="row chk"><span>Show [directions] (dimmed)</span><input id="inDirs" type="checkbox"></label>
+      <div class="row">Performance cues
+        <div class="seg" id="segCues"><button data-v="off">Off</button><button data-v="compact">Compact</button><button data-v="on">On + flash</button></div>
+      </div>
+    </div>
+    <div class="grp">
+      <label class="row chk"><span>Prompter only (no camera)</span><input id="inPrompterOnly" type="checkbox"></label>
+      <label class="row">Camera <select id="selCam"></select></label>
+      <label class="row">Microphone <select id="selMic"></select></label>
+      <label class="row">Format
+        <select id="selFmt"><option value="auto">Auto (MP4 if possible)</option><option value="mp4">MP4 (H.264)</option><option value="webm">WebM</option></select>
+      </label>
+      <label class="row">Video bitrate <output id="oBr"></output><input id="inBr" type="range" min="4" max="16" step="1"></label>
+      <label class="row">Countdown
+        <select id="selCount"><option value="3">3-2-1</option><option value="0">None</option><option value="5">5-4-3-2-1</option></select>
+      </label>
+      <p class="note">Mic processing (echo cancel, noise suppression, auto-gain) is always off. Changing camera, mic or format restarts the camera.</p>
+    </div>
+    <button id="btnApplyCam" class="btn">Apply camera / mic</button>
+  </div>
+</section>
+
+<section id="legend" class="sheet" hidden>
+  <div class="sheetbox">
+    <div class="sheethead"><h2>Legend</h2><button class="ibtn closeSheet" aria-label="Close">✕</button></div>
+    <div class="grp" id="legendBody"></div>
+  </div>
+</section>
+
+<section id="takes" class="sheet" hidden>
+  <div class="sheetbox">
+    <div class="sheethead"><h2>Saved takes</h2><button class="ibtn closeSheet" aria-label="Close">✕</button></div>
+    <p class="note">Takes stay on this phone until you save or delete them. A refresh will not lose a take.</p>
+    <ul id="takeList" class="list takes"></ul>
+  </div>
+</section>
+
+<div id="toast" class="toast" hidden></div>
+<script src="markup.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
