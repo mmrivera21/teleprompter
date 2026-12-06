@@ -16,11 +16,19 @@ button{font:inherit;color:inherit;background:none;border:0;padding:0;cursor:poin
 .dot{position:absolute;top:6px;right:6px;width:10px;height:10px;border-radius:5px;background:#ff4d4d}
 
 /* ---------- library ---------- */
-#lib{overflow-y:auto;-webkit-overflow-scrolling:touch;padding-bottom:calc(30px + var(--safe-b))}
+#lib{overflow-y:auto;-webkit-overflow-scrolling:touch;padding-bottom:calc(30px + var(--safe-b));overscroll-behavior-y:contain}
 .libhead{position:sticky;top:0;z-index:5;background:linear-gradient(#000 85%,rgba(0,0,0,0));padding:calc(10px + var(--safe-t)) 14px 10px}
-.libtop{display:flex;align-items:center;justify-content:space-between}
+.libtop{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
 .libtop h1{margin:0;font-size:26px;letter-spacing:-.5px}
-.libbtns{display:flex;gap:8px}
+.libbtns{display:flex;gap:8px;align-items:center;margin-left:auto}
+.rbtn{display:inline-flex;align-items:center;gap:6px;height:36px;padding:0 12px 0 10px;border-radius:18px;background:rgba(255,255,255,.12);border:1px solid var(--line);font-size:14px;font-weight:700;letter-spacing:.2px;flex:none}
+.rbtn .ricon,.ptr .ricon{font-size:18px;line-height:1;display:inline-block}
+.rbtn:disabled,.rec-refresh:disabled{opacity:.4}
+.rbtn.busy .ricon,.ptr.busy .ricon,.rec-refresh.busy{animation:spin .8s linear infinite}
+@keyframes spin{to{transform:rotate(360deg)}}
+.ptr{display:flex;align-items:center;justify-content:center;gap:8px;overflow:hidden;color:var(--muted);font-size:13px;font-weight:700;height:0}
+.ptr.ready{color:var(--accent)}
+.rec-refresh{width:32px;height:32px;font-size:16px;flex:none;background:rgba(0,0,0,.45)}
 #search{width:100%;margin-top:10px;padding:12px 14px;border-radius:12px;border:1px solid var(--line);background:var(--card);color:var(--fg);font-size:17px;outline:none}
 .libmeta{margin-top:6px;color:var(--muted);font-size:12px}
 .list{list-style:none;margin:0;padding:0 12px}

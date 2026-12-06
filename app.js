@@ -35,12 +35,153 @@
     renderList();
   }
 
-  function loadScripts() {
-    return fetch('scripts.json', { cache: 'no-cache' }).then(function (r) { return r.json(); }).then(function (d) {
-      DATA = d; try { localStorage.setItem('tp.cache', JSON.stringify(d)); } catch (e) {}
-    }).catch(function () {
-      var c = load('tp.cache', null); if (c) DATA = c;
+  function loadScripts(bust) {
+    var url = 'scripts.json' + (bust ? ('?t=' + Date.now()) : '');
+    return fetch(url, { cache: 'no-store' }).then(function (r) {
+      if (!r.ok) throw new Error('HTTP ' + r.status);
+      return r.json();
+    }).then(function (d) {
+      if (!d || !Array.isArray(d.scripts)) throw new Error('bad scripts.json');
+      DATA = d;
+      try { localStorage.setItem('tp.cache', JSON.stringify(d)); } catch (e) {}
+      return d;
+    }).catch(function (err) {
+      var c = load('tp.cache', null);
+      if (c && Array.isArray(c.scripts)) DATA = c;
+      if (bust) return Promise.reject(err);
     });
+  }
+  function scriptsSig(d) {
+    return (d.generated || '') + '|' + (d.scripts || []).map(function (s) {
+      return s.id + ':' + (s.words || 0) + ':' + ((s.text && s.text.length) || 0);
+    }).join(',');
+  }
+  function setRefreshBusy(on, disabled) {
+    ['btnRefresh', 'btnRecRefresh'].forEach(function (id) {
+      var b = $(id);
+      if (!b) return;
+      b.classList.toggle('busy', !!on);
+      b.disabled = disabled != null ? !!disabled : !!on;
+    });
+    var ptr = $('ptr');
+    if (ptr) ptr.classList.toggle('busy', !!on);
+  }
+  function applyScriptsInPlace() {
+    var lib = $('lib');
+    var libScroll = lib ? lib.scrollTop : 0;
+    var mid = current && !$('rec').hidden;
+    var keepId = mid ? current.id : null;
+    var keepPos = mid ? P.pos : null;
+    var keepPaused = mid ? P.paused : null;
+    var keepText = mid ? current.text : null;
+    renderList();
+    if (lib) lib.scrollTop = libScroll;
+    if (!keepId) return;
+    var s = DATA.scripts.filter(function (x) { return x.id === keepId; })[0];
+    if (!s) return;
+    current = s;
+    $('rTitle').textContent = s.title;
+    updateMeta();
+    if (s.text !== keepText) {
+      renderScriptText();
+      P.pos = Math.max(0, Math.min(keepPos || 0, P.maxScroll || 0));
+      sc.scrollTop = P.pos;
+      setPaused(keepPaused);
+    }
+  }
+  var refreshing = false;
+  function updateServiceWorker() {
+    if (!('serviceWorker' in navigator) || !navigator.serviceWorker.getRegistration) return Promise.resolve(false);
+    return navigator.serviceWorker.getRegistration().then(function (reg) {
+      if (!reg) return false;
+      return Promise.resolve(reg.update()).then(function () {
+        var waiting = reg.waiting;
+        if (!waiting) return false;
+        // Mid-script: let the new worker take over later, but don't reload and lose place.
+        if (!$('rec').hidden) {
+          try { waiting.postMessage('SKIP_WAITING'); } catch (e) {}
+          return false;
+        }
+        return new Promise(function (res) {
+          var done = false;
+          var finish = function (reloaded) { if (done) return; done = true; res(reloaded); };
+          navigator.serviceWorker.addEventListener('controllerchange', function () {
+            finish(true);
+            location.reload();
+          });
+          try { waiting.postMessage('SKIP_WAITING'); } catch (e) { finish(false); }
+          setTimeout(function () { finish(false); }, 2500);
+        });
+      });
+    }).catch(function () { return false; });
+  }
+  function refreshApp() {
+    if (refreshing) return Promise.resolve({ busy: true });
+    if (C.recording || C.busy) {
+      toast("Can't refresh while recording");
+      return Promise.resolve({ blocked: true });
+    }
+    refreshing = true;
+    setRefreshBusy(true, true);
+    var prevIds = {};
+    (DATA.scripts || []).forEach(function (s) { prevIds[s.id] = true; });
+    var prevSig = scriptsSig(DATA);
+    return loadScripts(true).then(function () {
+      var added = 0;
+      (DATA.scripts || []).forEach(function (s) { if (!prevIds[s.id]) added++; });
+      var changed = scriptsSig(DATA) !== prevSig;
+      return updateServiceWorker().then(function (reloaded) {
+        if (reloaded) return { reloaded: true, added: added, total: DATA.scripts.length, changed: changed };
+        applyScriptsInPlace();
+        var total = DATA.scripts.length;
+        if (added > 0) toast('Updated, ' + total + ' scripts (' + added + ' new)');
+        else if (changed) toast('Updated, ' + total + ' scripts');
+        else toast('Already up to date');
+        return { reloaded: false, added: added, total: total, changed: changed };
+      });
+    }).catch(function () {
+      toast("Couldn't refresh — try again when you're online");
+      return { error: true };
+    }).then(function (out) {
+      refreshing = false;
+      if (!out || !out.reloaded) setRefreshBusy(false, C.recording || C.busy);
+      return out;
+    });
+  }
+  function bindPullToRefresh() {
+    var lib = $('lib');
+    var ptr = $('ptr');
+    var label = $('ptrLabel');
+    if (!lib || !ptr) return;
+    var startY = 0, armed = false, pulling = false, dy = 0;
+    function resetPtr() {
+      pulling = false; armed = false; dy = 0;
+      ptr.hidden = true; ptr.classList.remove('ready'); ptr.style.height = '';
+      if (label) label.textContent = 'Pull to refresh';
+    }
+    lib.addEventListener('touchstart', function (e) {
+      if (e.touches.length !== 1) { armed = false; return; }
+      if (lib.scrollTop <= 0) { startY = e.touches[0].clientY; armed = true; pulling = false; dy = 0; }
+      else armed = false;
+    }, { passive: true });
+    lib.addEventListener('touchmove', function (e) {
+      if (!armed || refreshing || C.recording || C.busy) return;
+      dy = e.touches[0].clientY - startY;
+      if (dy > 16 && lib.scrollTop <= 0) {
+        pulling = true;
+        ptr.hidden = false;
+        ptr.style.height = Math.min(80, dy) + 'px';
+        var ready = dy > 64;
+        ptr.classList.toggle('ready', ready);
+        if (label) label.textContent = ready ? 'Release to refresh' : 'Pull to refresh';
+      }
+    }, { passive: true });
+    lib.addEventListener('touchend', function () {
+      var go = pulling && dy > 64 && !refreshing && !C.recording && !C.busy;
+      resetPtr();
+      if (go) refreshApp();
+    });
+    lib.addEventListener('touchcancel', resetPtr);
   }
   function isNew(s) {
     if (opened.has(s.id)) return false;
@@ -444,6 +585,7 @@
   }
   function beginCountdown() {
     C.busy = true;
+    setRefreshBusy(false, true);
     if (C.ac && C.ac.state === 'suspended') C.ac.resume();
     var n = +S.count;
     var box = $('count');
@@ -470,6 +612,7 @@
     $('btnRec').classList.add('on'); $('timer').classList.add('rec');
     C.timer = setInterval(function () { $('timer').textContent = fmtT(performance.now() - C.t0); }, 250);
     $('btnFlip').disabled = true; $('btnRecSettings').disabled = true;
+    setRefreshBusy(false, true);
     // scroll starts together with the recording
     P.pos = Math.min(P.pos, P.maxScroll); setPaused(false);
     lockWake(); updateInfo('REC');
@@ -485,6 +628,7 @@
     clearInterval(C.timer); C.recording = false;
     $('btnRec').classList.remove('on'); $('timer').classList.remove('rec');
     $('btnFlip').disabled = false; $('btnRecSettings').disabled = false;
+    setRefreshBusy(false, false);
     var dur = performance.now() - C.t0;
     var type = (C.mime || 'video/mp4').split(';')[0];
     var blob = new Blob(C.chunks, { type: type });
@@ -662,7 +806,9 @@
   /* ================= wiring ================= */
   function init() {
     cam = $('cam'); sc = $('scroller'); content = $('content');
-    bindPrompterTouch(); bindSettings(); bindFraming(); buildLegend();
+    bindPrompterTouch(); bindSettings(); bindFraming(); buildLegend(); bindPullToRefresh();
+    if ($('btnRefresh')) $('btnRefresh').onclick = function () { refreshApp(); };
+    if ($('btnRecRefresh')) $('btnRecRefresh').onclick = function () { refreshApp(); };
     $('search').addEventListener('input', renderList);
     if ($('btnShowHidden')) $('btnShowHidden').onclick = function () { showHidden = !showHidden; renderList(); };
     if ($('btnHideScript')) $('btnHideScript').onclick = function () {
@@ -695,6 +841,6 @@
     if ('serviceWorker' in navigator && location.protocol !== 'file:') navigator.serviceWorker.register('sw.js').catch(function () {});
   }
   // test hook (read-only helpers for the headless tests)
-  window.__tp = { state: function () { return { S: S, C: { recording: C.recording, mime: C.mime }, P: { pos: P.pos, paused: P.paused }, hidden: Array.from(hiddenLocal), showHidden: showHidden }; }, takes: idbAll, hide: hideScript, unhide: unhideScript };
+  window.__tp = { state: function () { return { S: S, C: { recording: C.recording, mime: C.mime, busy: C.busy }, P: { pos: P.pos, paused: P.paused }, hidden: Array.from(hiddenLocal), showHidden: showHidden }; }, takes: idbAll, hide: hideScript, unhide: unhideScript, refresh: refreshApp };
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init); else init();
 })();

@@ -22,6 +22,7 @@
     <div class="libtop">
       <h1>Teleprompter</h1>
       <div class="libbtns">
+        <button type="button" id="btnRefresh" class="rbtn" aria-label="Refresh scripts"><span class="ricon" aria-hidden="true">↻</span> Refresh</button>
         <button id="btnTakes" class="ibtn" aria-label="Saved takes">🎞<span id="takeCount" class="dot" hidden></span></button>
         <button id="btnLegend" class="ibtn" aria-label="Legend">🎨</button>
         <button id="btnSettings" class="ibtn" aria-label="Settings">⚙️</button>
@@ -30,6 +31,7 @@
     <input id="search" type="search" placeholder="Search scripts…" autocomplete="off" enterkeyhint="search">
     <div class="libmeta"><span id="libCount"></span> <span id="libUpdated"></span> <button type="button" id="btnShowHidden" class="linkish" hidden>Show hidden</button></div>
   </header>
+  <div id="ptr" class="ptr" hidden><span class="ricon" aria-hidden="true">↻</span> <span id="ptrLabel">Pull to refresh</span></div>
   <ul id="list" class="list"></ul>
   <p id="libEmpty" class="empty" hidden>No scripts match.</p>
 </main>
@@ -44,6 +46,7 @@
       <button id="btnBack" class="ibtn" aria-label="Back">←</button>
       <div class="titlebox"><div id="rTitle" class="rtitle"></div><div id="rMeta" class="rmeta"></div></div>
       <button id="btnHideScript" class="qbtn hideonrec" type="button">Hide</button>
+      <button type="button" id="btnRecRefresh" class="ibtn rec-refresh" aria-label="Refresh scripts" title="Refresh">↻</button>
       <div id="timer" class="timer">0:00</div>
     </div>
     <div class="inforow">
