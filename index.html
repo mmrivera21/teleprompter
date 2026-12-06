@@ -28,7 +28,7 @@
       </div>
     </div>
     <input id="search" type="search" placeholder="Search scripts…" autocomplete="off" enterkeyhint="search">
-    <div class="libmeta"><span id="libCount"></span> <span id="libUpdated"></span></div>
+    <div class="libmeta"><span id="libCount"></span> <span id="libUpdated"></span> <button type="button" id="btnShowHidden" class="linkish" hidden>Show hidden</button></div>
   </header>
   <ul id="list" class="list"></ul>
   <p id="libEmpty" class="empty" hidden>No scripts match.</p>
@@ -43,6 +43,7 @@
     <div class="toprow">
       <button id="btnBack" class="ibtn" aria-label="Back">←</button>
       <div class="titlebox"><div id="rTitle" class="rtitle"></div><div id="rMeta" class="rmeta"></div></div>
+      <button id="btnHideScript" class="qbtn hideonrec" type="button">Hide</button>
       <div id="timer" class="timer">0:00</div>
     </div>
     <div class="inforow">
@@ -71,6 +72,11 @@
       <span class="sep"></span>
       <button id="btnPlay" class="qbtn">▶</button>
       <button id="btnTop" class="qbtn" aria-label="Back to top">⏮</button>
+    </div>
+    <div class="framebar" id="framebar">
+      <div class="seg" id="segFit" role="group" aria-label="Preview framing"><button type="button" data-v="contain">Fit</button><button type="button" data-v="cover">Fill</button></div>
+      <select id="selLens" class="lens" aria-label="Camera lens"></select>
+      <label id="zoomWrap" class="zoomwrap" hidden>Zoom <span id="oZoom">1×</span><input id="inZoom" type="range" min="1" max="1" step="0.01" aria-label="Zoom"></label>
     </div>
     <div class="ctrl">
       <button id="btnFlip" class="ibtn big" aria-label="Flip camera">🔄</button>
@@ -124,7 +130,7 @@
       <label class="row">Countdown
         <select id="selCount"><option value="3">3-2-1</option><option value="0">None</option><option value="5">5-4-3-2-1</option></select>
       </label>
-      <p class="note">Mic processing (echo cancel, noise suppression, auto-gain) is always off. Changing camera, mic or format restarts the camera.</p>
+      <p class="note">Mic processing (echo cancel, noise suppression, auto-gain) is always off. Changing camera, mic or format restarts the camera. Fit shows the whole recorded frame (letterboxed); Fill crops the preview only, not the file. Zoom and the lens list are also on the record screen.</p>
     </div>
     <button id="btnApplyCam" class="btn">Apply camera / mic</button>
   </div>

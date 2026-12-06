@@ -7,7 +7,7 @@
   var M = window.TPMarkup;
   var $ = function (id) { return document.getElementById(id); };
   var DEF = { wpm: 160, font: 34, height: 44, bg: 55, mirror: false, colors: true, dirs: true, cues: 'on',
-              prompterOnly: false, facing: 'user', camId: '', micId: '', fmt: 'auto', br: 10, count: 3 };
+              prompterOnly: false, facing: 'user', camId: '', micId: '', fmt: 'auto', br: 10, count: 3, fit: 'contain' };
   var S = Object.assign({}, DEF, load('tp.settings', {}));
   function load(k, d) { try { var v = JSON.parse(localStorage.getItem(k)); return v == null ? d : v; } catch (e) { return d; } }
   function save(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} }
@@ -18,7 +18,22 @@
   /* ================= data ================= */
   var DATA = { scripts: [], generated: '' };
   var opened = new Set(load('tp.opened', []));
+  var hiddenLocal = new Set(load('tp.hidden', []));
+  var showHidden = false;
   var current = null;
+
+  function persistHidden() { save('tp.hidden', Array.from(hiddenLocal)); }
+  function hideScript(id, goBack) {
+    hiddenLocal.add(id); persistHidden();
+    toast('Hidden on this phone — use Show hidden to get it back');
+    if (goBack) { if (location.hash) location.hash = '#/'; else renderList(); }
+    else renderList();
+  }
+  function unhideScript(id) {
+    hiddenLocal.delete(id); persistHidden();
+    toast('Back in the library');
+    renderList();
+  }
 
   function loadScripts() {
     return fetch('scripts.json', { cache: 'no-cache' }).then(function (r) { return r.json(); }).then(function (d) {
@@ -39,11 +54,14 @@
     var q = $('search').value.trim().toLowerCase();
     var list = DATA.scripts.slice().sort(function (a, b) { return a.date < b.date ? 1 : a.date > b.date ? -1 : 0; });
     var ul = $('list'); ul.textContent = '';
-    var n = 0;
+    var n = 0, nHid = 0;
     list.forEach(function (s) {
+      var isHid = hiddenLocal.has(s.id);
+      if (isHid) nHid++;
+      if (isHid && !showHidden) return;
       if (q && (s.title + ' ' + M.plain(s.text)).toLowerCase().indexOf(q) < 0) return;
       n++;
-      var li = document.createElement('li'); li.className = 'item' + (isNew(s) ? ' hasnew' : ''); li.tabIndex = 0;
+      var li = document.createElement('li'); li.className = 'item' + (isNew(s) ? ' hasnew' : '') + (isHid ? ' ishidden' : ''); li.tabIndex = 0;
       var t = document.createElement('div'); t.className = 't';
       var tt = document.createElement('span'); tt.className = 'tt'; tt.textContent = s.title; t.appendChild(tt);
       if (isNew(s)) { var b = document.createElement('span'); b.className = 'badge'; b.textContent = 'NEW'; t.appendChild(b); }
@@ -51,6 +69,10 @@
       var secs = Math.round(s.words / S.wpm * 60);
       m.innerHTML = '<span>' + fmtDate(s.date) + '</span><span>' + s.words + ' words</span><span>≈ ' + Math.floor(secs / 60) + ':' + String(secs % 60).padStart(2, '0') + '</span>' +
         (/\{(tense|excited|calm|funny|sad|serious|whisper|cue:[a-z-]+)/.test(s.text) ? '<span class="tagc">● colour &amp; cues</span>' : '');
+      var hb = document.createElement('button'); hb.type = 'button'; hb.className = 'hidebtn';
+      hb.textContent = isHid ? 'Unhide' : 'Hide';
+      hb.addEventListener('click', function (e) { e.stopPropagation(); if (isHid) unhideScript(s.id); else hideScript(s.id, false); });
+      m.appendChild(hb);
       li.appendChild(t); li.appendChild(m);
       li.addEventListener('click', function () { openScript(s.id); });
       ul.appendChild(li);
@@ -58,6 +80,11 @@
     $('libEmpty').hidden = n > 0;
     $('libCount').textContent = n + ' of ' + DATA.scripts.length + ' scripts';
     $('libUpdated').textContent = DATA.generated ? '· synced ' + new Date(DATA.generated).toLocaleDateString(undefined, { month: 'short', day: 'numeric' }) : '';
+    var sh = $('btnShowHidden');
+    if (sh) {
+      sh.hidden = nHid === 0;
+      sh.textContent = showHidden ? 'Hide hidden (' + nHid + ')' : 'Show hidden (' + nHid + ')';
+    }
   }
 
   /* ================= routing ================= */
@@ -83,6 +110,7 @@
     root.setProperty('--panel', (S.bg / 100).toString());
     $('prompt').className = 'prompt ' + (S.colors ? 'colors' : 'plain') + (S.mirror ? ' mirror' : '') + (S.dirs ? '' : ' nodirs') + ' cues-' + S.cues;
     $('sVal').textContent = S.wpm + ' wpm';
+    applyFit();
     updateMeta();
     measure();
   }
@@ -182,11 +210,18 @@
     return '';
   }
 
+  /* Do not request 1080x1920 or aspectRatio 9/16. On iOS that forces a center crop of
+     the (typically 4:3 or 16:9) sensor, which looks like a digital zoom in both the
+     preview AND the recorded file. Ask for a native high-res mode (1920x1080 ideal)
+     and let the browser pick; iOS may rotate the track itself. */
   function videoConstraints(level) {
-    var v = { frameRate: { ideal: 30, max: 30 } };
+    var v = { frameRate: { ideal: 30 } };
     if (S.camId) v.deviceId = { exact: S.camId }; else v.facingMode = { ideal: S.facing };
-    if (level === 0) { v.width = { ideal: 1080 }; v.height = { ideal: 1920 }; v.aspectRatio = { ideal: 9 / 16 }; }
-    if (level === 1) { v.width = { ideal: 720 }; v.height = { ideal: 1280 }; }
+    // Both dimensions "ideal 1920" (or 1280) ask for a high-res mode without preferring
+    // 16:9 or 9:16, so the browser can keep the sensor's native aspect (no center crop).
+    if (level === 0) { v.width = { ideal: 1920 }; v.height = { ideal: 1920 }; }
+    else if (level === 1) { v.width = { ideal: 1280 }; v.height = { ideal: 1280 }; }
+    // level 2+: device/facing only, no size
     return v;
   }
   function audioConstraints(exact) {
@@ -217,7 +252,7 @@
       cam.classList.toggle('front', fm ? fm === 'user' : S.facing === 'user');
       $('nocam').hidden = true; hideWarn();
       var p = cam.play(); if (p && p.catch) p.catch(function () {});
-      setupMeter(stream); updateInfo(); listDevices();
+      setupMeter(stream); setupZoom(vt); applyFit(); updateInfo(); listDevices();
       if (vt) vt.addEventListener('ended', function () { showWarn('Camera stopped (another app may be using it).'); });
     }).catch(function (err) {
       var msg = err && err.name === 'NotAllowedError' ? 'Camera/mic permission was blocked. Allow it in the browser/site settings, or use Prompter only.' : 'Couldn\'t start the camera: ' + (err && err.message || err);
@@ -244,25 +279,122 @@
     var vs = vt ? vt.getSettings() : {}, as = at ? at.getSettings() : {};
     var mime = C.recording || C.mime ? (C.mime || '') : pickMime();
     var codec = mime ? mime.replace('video/', '').replace('codecs=', '').replace(/;/g, ' ') : 'no MediaRecorder';
-    el.textContent = (vs.width || '?') + '×' + (vs.height || '?') + ' @' + Math.round(vs.frameRate || 0) + 'fps · ' + codec +
+    var zoomBit = (vs.zoom != null && isFinite(vs.zoom)) ? ' · ' + fmtZoom(vs.zoom) : '';
+    el.textContent = (vs.width || '?') + '×' + (vs.height || '?') + ' @' + Math.round(vs.frameRate || 0) + 'fps' + zoomBit + ' · ' + codec +
       ' · mic ' + (as.sampleRate ? Math.round(as.sampleRate / 1000) + 'kHz' : '?') +
       (as.echoCancellation === false && as.noiseSuppression === false && as.autoGainControl === false ? ' raw' : ' (processing on!)') + (extra ? ' · ' + extra : '');
   }
 
+  function cameraLabel(label, i) {
+    var l = (label || '').trim(), low = l.toLowerCase();
+    if (!l) return 'Camera ' + i;
+    var face = /front|user|facetime/.test(low) ? 'Front' : /back|rear|environment/.test(low) ? 'Back' : '';
+    var lens = /ultra/.test(low) ? 'Ultra Wide' : /tele/.test(low) ? 'Telephoto' : /\bwide\b/.test(low) ? 'Wide' : /dual|triple|quad/.test(low) ? 'Wide' : '';
+    if (face && lens) return face + ' · ' + lens;
+    if (face) return face + (l && l.toLowerCase() !== face.toLowerCase() + ' camera' ? ' · ' + l : '');
+    if (lens) return lens;
+    return l;
+  }
+  function cameraSortKey(label) {
+    var low = (label || '').toLowerCase();
+    var face = /front|user|facetime/.test(low) ? 0 : /back|rear|environment/.test(low) ? 1 : 2;
+    var lens = /ultra/.test(low) ? 0 : /tele/.test(low) ? 2 : 1;
+    return face * 10 + lens;
+  }
+  function fillCamSelects(ds) {
+    var cams = $('selCam'), lens = $('selLens'), mics = $('selMic');
+    if (cams) cams.textContent = ''; if (lens) lens.textContent = ''; if (mics) mics.textContent = '';
+    function opt(sel, v, t, cur) { if (!sel) return; var o = document.createElement('option'); o.value = v; o.textContent = t; if (v === cur) o.selected = true; sel.appendChild(o); }
+    opt(cams, '', 'Auto (' + (S.facing === 'user' ? 'front' : 'back') + ')', S.camId);
+    opt(lens, '', 'Auto (' + (S.facing === 'user' ? 'front' : 'back') + ')', S.camId);
+    opt(mics, '', 'Default microphone', S.micId);
+    var vids = ds.filter(function (d) { return d.kind === 'videoinput'; }).sort(function (a, b) { return cameraSortKey(a.label) - cameraSortKey(b.label); });
+    var vi = 0, ai = 0;
+    vids.forEach(function (d) {
+      var name = cameraLabel(d.label, ++vi);
+      opt(cams, d.deviceId, name, S.camId); opt(lens, d.deviceId, name, S.camId);
+    });
+    ds.forEach(function (d) { if (d.kind === 'audioinput') opt(mics, d.deviceId, d.label || ('Microphone ' + (++ai)), S.micId); });
+  }
   function listDevices() {
     if (!navigator.mediaDevices || !navigator.mediaDevices.enumerateDevices) return;
-    navigator.mediaDevices.enumerateDevices().then(function (ds) {
-      var cams = $('selCam'), mics = $('selMic');
-      cams.textContent = ''; mics.textContent = '';
-      function opt(sel, v, t, cur) { var o = document.createElement('option'); o.value = v; o.textContent = t; if (v === cur) o.selected = true; sel.appendChild(o); }
-      opt(cams, '', 'Auto (' + (S.facing === 'user' ? 'front' : 'back') + ')', S.camId);
-      opt(mics, '', 'Default microphone', S.micId);
-      var vi = 0, ai = 0;
-      ds.forEach(function (d) {
-        if (d.kind === 'videoinput') opt(cams, d.deviceId, d.label || ('Camera ' + (++vi)), S.camId);
-        if (d.kind === 'audioinput') opt(mics, d.deviceId, d.label || ('Microphone ' + (++ai)), S.micId);
-      });
+    navigator.mediaDevices.enumerateDevices().then(fillCamSelects).catch(function () {});
+  }
+
+  function fmtZoom(z) { return (Math.round(z * 10) / 10).toFixed(1).replace(/\.0$/, '') + '×'; }
+  function capsOf(track) { try { return (track && track.getCapabilities && track.getCapabilities()) || {}; } catch (e) { return {}; } }
+  function applyZoomValue(track, z) {
+    return track.applyConstraints({ advanced: [{ zoom: z }] }).catch(function () { return track.applyConstraints({ zoom: z }); });
+  }
+  function setZoom(z, fromUser) {
+    if (!C.stream) return;
+    var vt = C.stream.getVideoTracks()[0], caps = capsOf(vt).zoom;
+    if (!vt || !caps) return;
+    var step = caps.step || 0.01;
+    z = Math.max(caps.min, Math.min(caps.max, z));
+    if (step) z = Math.round(z / step) * step;
+    C.zoom = z;
+    var inp = $('inZoom'), out = $('oZoom');
+    if (inp) inp.value = z;
+    if (out) out.textContent = fmtZoom(z);
+    applyZoomValue(vt, z).then(function () { updateInfo(); }).catch(function () {});
+  }
+  function setupZoom(vt) {
+    var wrap = $('zoomWrap');
+    var caps = capsOf(vt).zoom, settings = {};
+    try { settings = (vt && vt.getSettings && vt.getSettings()) || {}; } catch (e) {}
+    if (!caps || caps.min === caps.max) {
+      if (wrap) wrap.hidden = true; C.zoomCaps = null; return;
+    }
+    C.zoomCaps = caps;
+    if (wrap) wrap.hidden = false;
+    var inp = $('inZoom');
+    if (inp) { inp.min = caps.min; inp.max = caps.max; inp.step = caps.step || 0.01; }
+    var z = settings.zoom != null ? +settings.zoom : 1;
+    z = Math.max(caps.min, Math.min(caps.max, z));
+    C.zoom = z;
+    if (inp) inp.value = z;
+    if ($('oZoom')) $('oZoom').textContent = fmtZoom(z);
+  }
+  function applyFit() {
+    if (!cam) return;
+    var fit = S.fit === 'cover' ? 'cover' : 'contain';
+    cam.classList.toggle('fill', fit === 'cover');
+    var seg = $('segFit');
+    if (seg) [].forEach.call(seg.children, function (b) { b.classList.toggle('on', b.getAttribute('data-v') === fit); });
+  }
+  function bindFraming() {
+    var seg = $('segFit');
+    if (seg) seg.addEventListener('click', function (e) {
+      var v = e.target && e.target.getAttribute && e.target.getAttribute('data-v');
+      if (!v) return;
+      S.fit = v; saveS(); applyFit();
     });
+    var lens = $('selLens');
+    if (lens) lens.addEventListener('change', function () {
+      if (C.recording) { lens.value = S.camId; return; }
+      S.camId = lens.value;
+      if (lens.value && lens.options[lens.selectedIndex]) {
+        var t = lens.options[lens.selectedIndex].text.toLowerCase();
+        if (/front/.test(t)) S.facing = 'user';
+        else if (/back/.test(t)) S.facing = 'environment';
+      }
+      saveS(); startCamera();
+    });
+    var inp = $('inZoom');
+    if (inp) inp.addEventListener('input', function () { setZoom(+inp.value, true); });
+    // pinch-to-zoom on the record view (two fingers), including over the script
+    var rec = $('rec'), startDist = 0, startZ = 1;
+    function dist(a, b) { var dx = a.clientX - b.clientX, dy = a.clientY - b.clientY; return Math.sqrt(dx * dx + dy * dy); }
+    rec.addEventListener('touchstart', function (e) {
+      if (e.touches.length === 2 && C.zoomCaps) { startDist = dist(e.touches[0], e.touches[1]); startZ = C.zoom || 1; }
+    }, { passive: true });
+    rec.addEventListener('touchmove', function (e) {
+      if (e.touches.length === 2 && C.zoomCaps && startDist) {
+        e.preventDefault();
+        setZoom(startZ * (dist(e.touches[0], e.touches[1]) / startDist), true);
+      }
+    }, { passive: false });
   }
 
   /* ----- audio level meter (reads the same track; never routed to speakers or recording) ----- */
@@ -467,6 +599,7 @@
     $('nocam').hidden = !S.prompterOnly;
     cam.hidden = S.prompterOnly;
     $('timer').hidden = S.prompterOnly; $('meter').hidden = S.prompterOnly; $('btnFlip').hidden = S.prompterOnly;
+    if ($('framebar')) $('framebar').hidden = S.prompterOnly;
     $('btnRec').classList.toggle('nocamplay', S.prompterOnly);
     $('inPrompterOnly').checked = S.prompterOnly;
     if (S.prompterOnly) { stopCamera(); updateInfo(); hideWarn(); } else if (!$('rec').hidden) startCamera();
@@ -493,7 +626,7 @@
     $('selFmt').value = S.fmt; $('selCount').value = String(S.count);
     $('selFmt').onchange = function () { S.fmt = this.value; saveS(); };
     $('selCount').onchange = function () { S.count = +this.value; saveS(); };
-    $('selCam').onchange = function () { S.camId = this.value; saveS(); };
+    $('selCam').onchange = function () { S.camId = this.value; saveS(); if ($('selLens')) $('selLens').value = this.value; };
     $('selMic').onchange = function () { S.micId = this.value; saveS(); };
     $('btnApplyCam').onclick = function () { $('settings').hidden = true; if (!$('rec').hidden) startCamera(); };
     [].forEach.call(document.querySelectorAll('.closeSheet'), function (b) { b.onclick = function () { b.closest('.sheet').hidden = true; }; });
@@ -529,8 +662,13 @@
   /* ================= wiring ================= */
   function init() {
     cam = $('cam'); sc = $('scroller'); content = $('content');
-    bindPrompterTouch(); bindSettings(); buildLegend();
+    bindPrompterTouch(); bindSettings(); bindFraming(); buildLegend();
     $('search').addEventListener('input', renderList);
+    if ($('btnShowHidden')) $('btnShowHidden').onclick = function () { showHidden = !showHidden; renderList(); };
+    if ($('btnHideScript')) $('btnHideScript').onclick = function () {
+      if (!current) return;
+      if (confirm('Hide this script on this phone? It stays in the files; use Show hidden to bring it back.')) hideScript(current.id, true);
+    };
     $('btnBack').onclick = function () { history.length > 1 ? history.back() : (location.hash = '#/'); };
     $('btnSettings').onclick = $('btnRecSettings').onclick = function () { $('settings').hidden = false; listDevices(); };
     $('btnLegend').onclick = function () { $('legend').hidden = false; };
@@ -550,12 +688,13 @@
     window.addEventListener('hashchange', route);
     window.addEventListener('resize', function () { measure(); });
     window.addEventListener('pagehide', function () { stopCamera(); });
+    if (navigator.mediaDevices && navigator.mediaDevices.addEventListener) navigator.mediaDevices.addEventListener('devicechange', listDevices);
     if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(function () {});
     refreshTakeCount();
     loadScripts().then(function () { route(); });
     if ('serviceWorker' in navigator && location.protocol !== 'file:') navigator.serviceWorker.register('sw.js').catch(function () {});
   }
   // test hook (read-only helpers for the headless tests)
-  window.__tp = { state: function () { return { S: S, C: { recording: C.recording, mime: C.mime }, P: { pos: P.pos, paused: P.paused } }; }, takes: idbAll };
+  window.__tp = { state: function () { return { S: S, C: { recording: C.recording, mime: C.mime }, P: { pos: P.pos, paused: P.paused }, hidden: Array.from(hiddenLocal), showHidden: showHidden }; }, takes: idbAll, hide: hideScript, unhide: unhideScript };
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init); else init();
 })();
