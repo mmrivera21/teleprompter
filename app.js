@@ -811,6 +811,16 @@
     if ($('btnRecRefresh')) $('btnRecRefresh').onclick = function () { refreshApp(); };
     $('search').addEventListener('input', renderList);
     if ($('btnShowHidden')) $('btnShowHidden').onclick = function () { showHidden = !showHidden; renderList(); };
+    // Voice Studio filter chip: toggles the search to show only the voice-training sections
+    if ($('btnVoiceStudio')) $('btnVoiceStudio').onclick = function () {
+      var on = $('search').value.trim().toLowerCase() === 'voice studio';
+      $('search').value = on ? '' : 'Voice Studio';
+      this.setAttribute('aria-pressed', on ? 'false' : 'true');
+      renderList();
+    };
+    $('search').addEventListener('input', function () {
+      var b = $('btnVoiceStudio'); if (b) b.setAttribute('aria-pressed', $('search').value.trim().toLowerCase() === 'voice studio' ? 'true' : 'false');
+    });
     if ($('btnHideScript')) $('btnHideScript').onclick = function () {
       if (!current) return;
       if (confirm('Hide this script on this phone? It stays in the files; use Show hidden to bring it back.')) hideScript(current.id, true);
