@@ -312,7 +312,6 @@
     P.paused = p; P.last = 0; if (!p) P.endHit = false;
     $('pausedTag').hidden = !p;
     $('btnPlay').textContent = p ? '▶' : '⏸';
-    if (S.prompterOnly) { $('btnRec').classList.toggle('on', !p); }
   }
   function startLoop() { if (!P.raf) { P.last = 0; P.raf = requestAnimationFrame(tick); } }
   function stopLoop() { cancelAnimationFrame(P.raf); P.raf = 0; }
@@ -387,6 +386,7 @@
       });
     }
     return next().then(function (stream) {
+      VOICE.noCamera = false;
       C.stream = stream; cam.srcObject = stream;
       var vt = stream.getVideoTracks()[0];
       var fm = vt && vt.getSettings && vt.getSettings().facingMode;
@@ -397,7 +397,8 @@
       if (vt) vt.addEventListener('ended', function () { showWarn('Camera stopped (another app may be using it).'); });
     }).catch(function (err) {
       var msg = err && err.name === 'NotAllowedError' ? 'Camera/mic permission was blocked. Allow it in the browser/site settings, or use Prompter only.' : 'Couldn\'t start the camera: ' + (err && err.message || err);
-      showWarn(msg, true);
+      if (!$('rec').hidden) { VOICE.noCamera = true; syncMode(); }
+      showWarn(msg + ' The big button records voice only (WAV) meanwhile.', true);
     });
   }
   function stopCamera() {
@@ -414,7 +415,7 @@
 
   function updateInfo(extra) {
     var el = $('info');
-    if (S.prompterOnly) { el.textContent = 'prompter only · no camera'; return; }
+    if (voiceOnly()) { updateVoiceInfo(); return; }
     if (!C.stream) { el.textContent = 'camera off'; return; }
     var vt = C.stream.getVideoTracks()[0], at = C.stream.getAudioTracks()[0];
     var vs = vt ? vt.getSettings() : {}, as = at ? at.getSettings() : {};
@@ -565,6 +566,471 @@
     $('meterBar').style.width = '0%';
   }
 
+  /* ================= voice-only recording (WAV) + silence guard =================
+     Used when "Prompter only (no camera)" is on, or when no camera could be opened.
+     Captures raw PCM (echo cancel / noise suppression / auto-gain OFF) through an
+     AudioWorklet (ScriptProcessor fallback) and saves 16-bit mono WAV at the
+     AudioContext's sample rate (48 kHz when the device allows).
+     Silence guard: a pre-check before the countdown, and a 3-second check after the
+     recording starts. "Silent" = every sample exactly 0, or peak below -70 dBFS. */
+  var VOICE = {
+    SILENCE_DB: -70,
+    PRECHECK_MS: 2500,      // how long the pre-check listens for a real signal
+    GUARD_MS: 3000,         // silence allowed after the recording starts
+    ctx: null, stream: null, src: null, node: null, sink: null, workletReady: null, captureMode: '',
+    chunks: [], samples: 0, recording: false, peak: 0, nonzero: 0, heardSound: false, silentRun: 0,
+    recStart: 0, lastPcmAt: 0, guardTimer: 0, pre: null, phase: 'idle', countdownTimer: 0, countdownLeft: 0,
+    meterPeak: 0, noCamera: false, lastTrack: null, silentTake: null
+  };
+  var SILENCE_LIN = Math.pow(10, VOICE.SILENCE_DB / 20);
+  var VOICE_WORKLET_SRC = [
+    'class TPVoiceCapture extends AudioWorkletProcessor {',
+    '  process(inputs) {',
+    '    var inp = inputs[0];',
+    '    if (inp && inp.length && inp[0] && inp[0].length) {',
+    '      var n = inp[0].length, out = new Float32Array(n), chs = 0;',
+    '      for (var c = 0; c < inp.length; c++) { var ch = inp[c]; if (!ch) continue; chs++; for (var i = 0; i < n; i++) out[i] += ch[i]; }',
+    '      if (chs > 1) for (var j = 0; j < n; j++) out[j] /= chs;',
+    '      this.port.postMessage(out, [out.buffer]);',
+    '    } else {',
+    '      this.port.postMessage(new Float32Array(128));',   // keep the watchdog honest: blocks still arrive
+    '    }',
+    '    return true;',
+    '  }',
+    '}',
+    "registerProcessor('tp-voice-capture', TPVoiceCapture);"
+  ].join('\n');
+
+  function voiceOnly() { return !!S.prompterOnly || !!VOICE.noCamera; }
+  function dbOf(lin) { return lin > 0 ? 20 * Math.log10(lin) : -Infinity; }
+  function fmtDb(db) { return isFinite(db) ? (db <= -99 ? '-∞' : db.toFixed(1)) + ' dBFS' : '-∞ dBFS'; }
+
+  /* Must be called synchronously inside the tap handler (Chrome autoplay policy:
+     an AudioContext created/left without a user gesture stays suspended and a
+     suspended graph never runs the capture processor). */
+  function unlockVoiceCtx() {
+    var AC = window.AudioContext || window.webkitAudioContext;
+    if (!AC) return null;
+    if (!VOICE.ctx || VOICE.ctx.state === 'closed') {
+      try { VOICE.ctx = new AC({ sampleRate: 48000, latencyHint: 'interactive' }); }
+      catch (e) { VOICE.ctx = new AC(); }
+      VOICE.workletReady = null;
+    }
+    if (VOICE.ctx.state !== 'running') { try { var p = VOICE.ctx.resume(); if (p && p.catch) p.catch(function () {}); } catch (e) {} }
+    return VOICE.ctx;
+  }
+
+  function voiceAudioConstraints(exact) {
+    var a = { echoCancellation: false, noiseSuppression: false, autoGainControl: false, channelCount: { ideal: 1 }, sampleRate: { ideal: 48000 } };
+    if (S.micId) a.deviceId = exact ? { exact: S.micId } : { ideal: S.micId };
+    return a;
+  }
+  function openVoiceMic() {
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) return Promise.reject(new Error('This browser cannot use the microphone (needs HTTPS).'));
+    var tries = [true, false], i = 0;
+    function next() {
+      var exact = tries[i++];
+      if (exact === undefined) {
+        if (S.micId) return Promise.reject(new Error('Could not open the selected microphone. Pick another mic in the 🎙 Mic list.'));
+        return navigator.mediaDevices.getUserMedia({ audio: true, video: false });
+      }
+      return navigator.mediaDevices.getUserMedia({ audio: voiceAudioConstraints(exact), video: false }).catch(function (err) {
+        if (err && (err.name === 'NotAllowedError' || err.name === 'SecurityError')) throw err;
+        return next();
+      });
+    }
+    return next();
+  }
+
+  function voiceDisconnectGraph() {
+    try { if (VOICE.src) VOICE.src.disconnect(); } catch (e) {}
+    try { if (VOICE.node) { VOICE.node.disconnect(); if (VOICE.node.port) VOICE.node.port.onmessage = null; VOICE.node.onaudioprocess = null; } } catch (e) {}
+    try { if (VOICE.sink) VOICE.sink.disconnect(); } catch (e) {}
+    VOICE.src = null; VOICE.node = null; VOICE.sink = null;
+  }
+  function stopVoiceMic() {
+    voiceDisconnectGraph();
+    if (VOICE.stream) { VOICE.stream.getTracks().forEach(function (t) { try { t.stop(); } catch (e) {} }); VOICE.stream = null; }
+  }
+
+  function mixScriptProcessorInput(ev) {
+    var ib = ev.inputBuffer, n = ib.length, chs = ib.numberOfChannels, out = new Float32Array(n);
+    for (var c = 0; c < chs; c++) { var ch = ib.getChannelData(c); for (var i = 0; i < n; i++) out[i] += ch[i]; }
+    if (chs > 1) for (var j = 0; j < n; j++) out[j] /= chs;
+    onVoicePcm(out);
+  }
+
+  function attachVoiceGraph(stream) {
+    var ctx = unlockVoiceCtx();
+    voiceDisconnectGraph();
+    VOICE.src = ctx.createMediaStreamSource(new MediaStream(stream.getAudioTracks()));
+    VOICE.sink = ctx.createGain(); VOICE.sink.gain.value = 0;   // keeps the graph pulled without playing the mic back
+    VOICE.sink.connect(ctx.destination);
+    var ready = Promise.resolve(false);
+    if (ctx.audioWorklet && ctx.audioWorklet.addModule && window.AudioWorkletNode) {
+      if (!VOICE.workletReady) {
+        var url = URL.createObjectURL(new Blob([VOICE_WORKLET_SRC], { type: 'application/javascript' }));
+        VOICE.workletReady = ctx.audioWorklet.addModule(url).then(function () { return true; }, function () {
+          // some browsers refuse blob: worklets; try a data: URL
+          var durl = 'data:application/javascript;charset=utf-8,' + encodeURIComponent(VOICE_WORKLET_SRC);
+          return ctx.audioWorklet.addModule(durl).then(function () { return true; }, function () { return false; });
+        });
+      }
+      ready = VOICE.workletReady;
+    }
+    return ready.then(function (ok) {
+      if (ok) {
+        try {
+          VOICE.node = new AudioWorkletNode(ctx, 'tp-voice-capture', { numberOfInputs: 1, numberOfOutputs: 1, outputChannelCount: [1] });
+          VOICE.node.port.onmessage = function (ev) { onVoicePcm(ev.data); };
+          VOICE.captureMode = 'AudioWorklet';
+        } catch (e) { ok = false; }
+      }
+      if (!ok) {
+        var sp = ctx.createScriptProcessor(4096, 1, 1);
+        sp.onaudioprocess = mixScriptProcessorInput;
+        VOICE.node = sp; VOICE.captureMode = 'ScriptProcessor';
+      }
+      VOICE.src.connect(VOICE.node);
+      VOICE.node.connect(VOICE.sink);
+      if (ctx.state !== 'running') { try { ctx.resume(); } catch (e) {} }
+      return VOICE.captureMode;
+    });
+  }
+
+  function floatToInt16(f) {
+    var out = new Int16Array(f.length);
+    for (var i = 0; i < f.length; i++) {
+      var s = f[i];
+      if (s > 1) s = 1; else if (s < -1) s = -1;
+      out[i] = s < 0 ? Math.round(s * 0x8000) : Math.round(s * 0x7fff);
+    }
+    return out;
+  }
+
+  function onVoicePcm(buf) {
+    if (!buf || !buf.length) return;
+    var peak = 0, nz = 0;
+    for (var i = 0; i < buf.length; i++) { var v = buf[i], a = v < 0 ? -v : v; if (a > peak) peak = a; if (v !== 0) nz++; }
+    VOICE.lastPcmAt = performance.now();
+    voiceMeter(peak);
+    if (VOICE.pre) {
+      VOICE.pre.samples += buf.length; VOICE.pre.blocks++;
+      if (peak > VOICE.pre.peak) VOICE.pre.peak = peak;
+      VOICE.pre.nonzero += nz;
+    }
+    if (!VOICE.recording) return;
+    VOICE.chunks.push(floatToInt16(buf));
+    VOICE.samples += buf.length;
+    if (peak > VOICE.peak) VOICE.peak = peak;
+    VOICE.nonzero += nz;
+    if (peak >= SILENCE_LIN) { VOICE.heardSound = true; VOICE.silentRun = 0; }
+    else VOICE.silentRun += buf.length;
+  }
+
+  function voiceMeter(peak) {
+    VOICE.meterPeak = Math.max(peak, VOICE.meterPeak * 0.85);
+    var db = dbOf(VOICE.meterPeak);
+    var pct = Math.max(0, Math.min(100, (db + 80) / 80 * 100));
+    var bar = $('meterBar'); if (bar) bar.style.width = pct.toFixed(1) + '%';
+    var cb = $('micCheckBar'); if (cb) cb.style.width = pct.toFixed(1) + '%';
+    var cd = $('micCheckDb'); if (cd) cd.textContent = fmtDb(dbOf(peak)) + ' now';
+  }
+
+  function voiceTrackInfo() {
+    var t = VOICE.stream && VOICE.stream.getAudioTracks()[0];
+    var s = {};
+    try { s = (t && t.getSettings && t.getSettings()) || {}; } catch (e) {}
+    return { track: t, label: (t && t.label) || '', muted: !!(t && t.muted), enabled: t ? t.enabled !== false : false, settings: s };
+  }
+
+  function updateVoiceInfo(extra) {
+    if (!voiceOnly()) return;
+    var el = $('info');
+    var ti = voiceTrackInfo();
+    var rate = VOICE.ctx ? Math.round(VOICE.ctx.sampleRate / 1000) + 'kHz' : '';
+    var parts = ['🎙 voice only · WAV 16-bit' + (rate ? ' ' + rate + ' mono' : '')];
+    if (ti.label) parts.push(ti.label);
+    if (VOICE.stream) {
+      var s = ti.settings;
+      parts.push(s.echoCancellation === false && s.noiseSuppression === false && s.autoGainControl === false ? 'raw' : 'processing?');
+      if (ti.muted) parts.push('MIC MUTED');
+    }
+    if (extra) parts.push(extra);
+    el.textContent = parts.join(' · ');
+  }
+
+  function fillVoiceMicSelect(ds) {
+    var sel = $('selVoiceMic'), wrap = $('voiceMicWrap');
+    if (!sel) return;
+    var ins = ds.filter(function (d) { return d.kind === 'audioinput'; });
+    // Chrome lists virtual "Default - X" / "Communications - X" entries; they duplicate a real device
+    var real = ins.filter(function (d) { return d.deviceId !== 'default' && d.deviceId !== 'communications' && !/^(default|communications)\b/i.test(d.label || ''); });
+    sel.textContent = '';
+    var o = document.createElement('option'); o.value = ''; o.textContent = 'Default microphone'; sel.appendChild(o);
+    ins.forEach(function (d, i) { var op = document.createElement('option'); op.value = d.deviceId; op.textContent = d.label || ('Microphone ' + (i + 1)); if (d.deviceId === S.micId) op.selected = true; sel.appendChild(op); });
+    if (S.micId && ins.length && !ins.some(function (d) { return d.deviceId === S.micId; })) S.micId = '';
+    sel.value = S.micId || '';
+    if (wrap) wrap.hidden = !(voiceOnly() && real.length > 1);
+  }
+  function listVoiceMics() {
+    if (!navigator.mediaDevices || !navigator.mediaDevices.enumerateDevices) return;
+    navigator.mediaDevices.enumerateDevices().then(fillVoiceMicSelect).catch(function () {});
+  }
+
+  /* ----- pre-check: open the mic and make sure real (non-zero) audio arrives ----- */
+  function precheckMic() {
+    VOICE.phase = 'precheck';
+    C.busy = true; setRefreshBusy(false, true);
+    var box = $('micCheck'); box.hidden = false;
+    box.querySelector('.miccheck-title').textContent = 'Checking mic…';
+    stopVoiceMic();
+    unlockVoiceCtx();
+    return openVoiceMic().then(function (stream) {
+      VOICE.stream = stream;
+      var t = stream.getAudioTracks()[0];
+      if (t) {
+        t.addEventListener('mute', function () { updateVoiceInfo(); });
+        t.addEventListener('unmute', function () { updateVoiceInfo(); });
+        t.addEventListener('ended', function () { if (VOICE.recording) voiceGuardTrip('The microphone disconnected.'); });
+      }
+      return attachVoiceGraph(stream);
+    }).then(function () {
+      listDevices(); listVoiceMics(); updateVoiceInfo();
+      VOICE.pre = { samples: 0, blocks: 0, peak: 0, nonzero: 0, t0: performance.now() };
+      return new Promise(function (resolve) {
+        (function poll() {
+          if (VOICE.phase !== 'precheck') { resolve(null); return; }   // cancelled
+          var pre = VOICE.pre, el = performance.now() - pre.t0;
+          var ctxRunning = VOICE.ctx && VOICE.ctx.state === 'running';
+          if (!ctxRunning && VOICE.ctx) { try { VOICE.ctx.resume(); } catch (e) {} }
+          var good = pre.nonzero > 0 && pre.peak >= SILENCE_LIN;
+          if (good && el >= 400) { resolve({ ok: true }); return; }
+          if (el >= VOICE.PRECHECK_MS) { resolve({ ok: false, reason: precheckReason(pre, ctxRunning) }); return; }
+          setTimeout(poll, 100);
+        })();
+      });
+    }).catch(function (err) {
+      var name = err && err.name;
+      var msg = name === 'NotAllowedError' ? 'Microphone permission was blocked. Allow the mic for this site, then try again.'
+        : name === 'NotFoundError' ? 'No microphone found. Plug in the mic and try again.'
+        : name === 'NotReadableError' ? 'The microphone could not be opened (another app may be using it).'
+        : (err && err.message) || 'Could not open the microphone.';
+      return { ok: false, reason: msg };
+    }).then(function (res) {
+      $('micCheck').hidden = true;
+      if (VOICE.pre) VOICE.pre = null;
+      return res;
+    });
+  }
+  function precheckReason(pre, ctxRunning) {
+    var ti = voiceTrackInfo();
+    if (!pre.blocks) {
+      if (!ctxRunning) return 'The browser paused the audio engine. Tap Try again.';
+      return 'No audio is arriving from the microphone.';
+    }
+    if (ti.muted) return 'The microphone is muted by the phone (another app may be using it).';
+    if (pre.nonzero === 0) return 'The microphone is sending pure digital silence (every sample is 0).';
+    return 'The microphone signal is below ' + VOICE.SILENCE_DB + ' dBFS (peak ' + fmtDb(dbOf(pre.peak)) + ').';
+  }
+
+  function showSilenceWarn(detail, opts) {
+    opts = opts || {};
+    var w = $('silenceWarn');
+    $('silenceMsg').textContent = 'No sound is reaching the mic: check the mic or close other apps using it';
+    var d = $('silenceDetail');
+    if (!d) { d = document.createElement('p'); d.id = 'silenceDetail'; d.className = 'silencedetail'; $('silenceMsg').parentNode.insertBefore(d, $('silenceMsg').nextSibling); }
+    d.textContent = detail || '';
+    $('btnSilenceRetry').hidden = !!opts.noRetry;
+    w.hidden = false;
+    try { if (navigator.vibrate) navigator.vibrate([200, 100, 200]); } catch (e) {}
+  }
+  function hideSilenceWarn() { $('silenceWarn').hidden = true; }
+
+  /* ----- countdown (same 3-2-1 as video) then start ----- */
+  function voiceCountdown() {
+    VOICE.phase = 'countdown';
+    var n = +S.count, box = $('count');
+    function step() {
+      if (VOICE.phase !== 'countdown') { box.hidden = true; return; }
+      if (n <= 0) { box.hidden = true; startVoiceRecording(); return; }
+      box.textContent = n; box.hidden = false; n--;
+      VOICE.countdownTimer = setTimeout(step, 1000);
+    }
+    step();
+  }
+
+  function beginVoiceFlow() {
+    hideSilenceWarn(); hideWarn();
+    precheckMic().then(function (res) {
+      if (!res) { C.busy = false; setRefreshBusy(false, false); return; }   // cancelled
+      if (!res.ok) {
+        C.busy = false; setRefreshBusy(false, false); VOICE.phase = 'idle';
+        showSilenceWarn(res.reason);
+        updateVoiceInfo('mic check failed');
+        return;
+      }
+      voiceCountdown();
+    });
+  }
+
+  function startVoiceRecording() {
+    if (!VOICE.stream || !VOICE.ctx) { C.busy = false; VOICE.phase = 'idle'; showSilenceWarn('The microphone is not open.'); return; }
+    if (VOICE.ctx.state !== 'running') { try { VOICE.ctx.resume(); } catch (e) {} }
+    VOICE.chunks = []; VOICE.samples = 0; VOICE.peak = 0; VOICE.nonzero = 0; VOICE.heardSound = false; VOICE.silentRun = 0;
+    VOICE.recStart = performance.now(); VOICE.lastPcmAt = performance.now();
+    VOICE.recording = true; VOICE.phase = 'recording'; C.recording = true; C.busy = false;
+    $('btnRec').classList.add('on'); $('timer').classList.add('rec');
+    C.timer = setInterval(function () { $('timer').textContent = fmtT(performance.now() - VOICE.recStart); voiceWatchdog(); }, 250);
+    $('btnRecSettings').disabled = true;
+    if ($('selVoiceMic')) $('selVoiceMic').disabled = true;
+    setRefreshBusy(false, true);
+    P.pos = Math.min(P.pos, P.maxScroll); setPaused(false);
+    lockWake(); updateVoiceInfo('REC');
+  }
+
+  /* 3-second guard after the start: if nothing above -70 dBFS (or no blocks at all) for 3 s, stop. */
+  function voiceWatchdog() {
+    if (!VOICE.recording) return;
+    if (VOICE.ctx && VOICE.ctx.state !== 'running') { try { VOICE.ctx.resume(); } catch (e) {} }
+    var rate = VOICE.ctx ? VOICE.ctx.sampleRate : 48000;
+    var sinceStart = performance.now() - VOICE.recStart;
+    if (!VOICE.heardSound && sinceStart >= VOICE.GUARD_MS) {
+      var ti = voiceTrackInfo();
+      var why = VOICE.samples === 0 ? 'No audio arrived from the microphone in the first 3 seconds.'
+        : VOICE.nonzero === 0 ? 'The first 3 seconds are pure digital silence (every sample is 0).'
+        : 'The first 3 seconds are below ' + VOICE.SILENCE_DB + ' dBFS.';
+      if (ti.muted) why += ' The mic is muted by the phone.';
+      voiceGuardTrip(why);
+      return;
+    }
+  }
+
+  function voiceGuardTrip(detail) {
+    if (!VOICE.recording) return;
+    var take = finishVoiceRecording(true);
+    setPaused(true);
+    showSilenceWarn(detail + (take ? ' This silent take was kept in 🎞 Saved takes, marked SILENT, in case you want to check it.' : ''));
+  }
+
+  function stopVoiceRecording() {
+    if (!VOICE.recording) return;
+    finishVoiceRecording(false);
+    setPaused(true);
+  }
+
+  function encodeWav16(chunks, rate) {
+    var total = 0, i;
+    for (i = 0; i < chunks.length; i++) total += chunks[i].length;
+    var buf = new ArrayBuffer(44 + total * 2), v = new DataView(buf);
+    function ws(off, s) { for (var k = 0; k < s.length; k++) v.setUint8(off + k, s.charCodeAt(k)); }
+    ws(0, 'RIFF'); v.setUint32(4, 36 + total * 2, true); ws(8, 'WAVE'); ws(12, 'fmt ');
+    v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, 1, true);
+    v.setUint32(24, rate, true); v.setUint32(28, rate * 2, true); v.setUint16(32, 2, true); v.setUint16(34, 16, true);
+    ws(36, 'data'); v.setUint32(40, total * 2, true);
+    var pcm = new Int16Array(buf, 44, total), o = 0;
+    for (i = 0; i < chunks.length; i++) { pcm.set(chunks[i], o); o += chunks[i].length; }
+    return new Blob([buf], { type: 'audio/wav' });
+  }
+
+  /* ----- bandwidth hint: compare energy above ~8.5 kHz with 200 Hz-8 kHz on the loudest windows ----- */
+  function fftRadix2(re, im) {
+    var n = re.length, i, j = 0, k;
+    for (i = 1; i < n; i++) {
+      var bit = n >> 1;
+      for (; j & bit; bit >>= 1) j ^= bit;
+      j ^= bit;
+      if (i < j) { var tr = re[i]; re[i] = re[j]; re[j] = tr; var ti = im[i]; im[i] = im[j]; im[j] = ti; }
+    }
+    for (var len = 2; len <= n; len <<= 1) {
+      var ang = -2 * Math.PI / len, wr = Math.cos(ang), wi = Math.sin(ang);
+      for (i = 0; i < n; i += len) {
+        var cr = 1, ci = 0;
+        for (k = 0; k < len / 2; k++) {
+          var a = i + k, b = a + len / 2;
+          var vr = re[b] * cr - im[b] * ci, vi = re[b] * ci + im[b] * cr;
+          re[b] = re[a] - vr; im[b] = im[a] - vi; re[a] += vr; im[a] += vi;
+          var ncr = cr * wr - ci * wi; ci = cr * wi + ci * wr; cr = ncr;
+        }
+      }
+    }
+  }
+  function analyzeVoiceBandwidth(chunks, rate) {
+    var res = { limited: false, silent: false, cutoffHz: 0, highRatio: 0, sampleRate: rate };
+    if (rate < 32000) { res.limited = true; res.cutoffHz = rate / 2; return res; }
+    var total = 0, i;
+    for (i = 0; i < chunks.length; i++) total += chunks[i].length;
+    var N = 4096;
+    if (total < N) { res.tooShort = true; return res; }
+    // pick up to 40 windows spread over the take, keep the loudest 12
+    var cand = [], step = Math.max(N, Math.floor((total - N) / 40));
+    // prefix offsets so locating a window is O(log chunks) (chunks are 128-sample worklet blocks)
+    var offs = new Float64Array(chunks.length + 1);
+    for (i = 0; i < chunks.length; i++) offs[i + 1] = offs[i] + chunks[i].length;
+    function chunkOf(idx) {
+      var lo = 0, hi = chunks.length - 1;
+      while (lo < hi) { var mid = (lo + hi + 1) >> 1; if (offs[mid] <= idx) lo = mid; else hi = mid - 1; }
+      return lo;
+    }
+    function sampleAt(idx0) {
+      var c = chunkOf(idx0), idx = idx0 - offs[c];
+      var out = new Float64Array(N), o = 0;
+      while (o < N && c < chunks.length) { var ch = chunks[c]; while (idx < ch.length && o < N) out[o++] = ch[idx++] / 32768; c++; idx = 0; }
+      return out;
+    }
+    for (var start = 0; start + N <= total; start += step) {
+      var w = sampleAt(start), e = 0;
+      for (i = 0; i < N; i++) e += w[i] * w[i];
+      cand.push({ start: start, e: e, w: w });
+    }
+    cand.sort(function (a, b) { return b.e - a.e; });
+    var use = cand.slice(0, 12).filter(function (x) { return x.e > N * SILENCE_LIN * SILENCE_LIN; });
+    if (!use.length) { res.silent = true; return res; }
+    var acc = new Float64Array(N / 2), re = new Float64Array(N), im = new Float64Array(N);
+    use.forEach(function (x) {
+      for (i = 0; i < N; i++) { re[i] = x.w[i] * 0.5 * (1 - Math.cos(2 * Math.PI * i / (N - 1))); im[i] = 0; }
+      fftRadix2(re, im);
+      for (i = 0; i < N / 2; i++) acc[i] += re[i] * re[i] + im[i] * im[i];
+    });
+    function band(lo, hi) { var s = 0; for (var k = 1; k < acc.length; k++) { var f = k * rate / N; if (f >= lo && f < hi) s += acc[k]; } return s; }
+    var below = band(200, 8000), above = band(8500, Math.min(20000, rate / 2));
+    res.highRatio = below > 0 ? above / below : 0;
+    // spectral roll-off: highest bin within 50 dB of the loudest bin
+    var mx = 0; for (i = 1; i < acc.length; i++) if (acc[i] > mx) mx = acc[i];
+    var cut = 0; for (i = 1; i < acc.length; i++) if (acc[i] >= mx * 1e-5) cut = i * rate / N;
+    res.cutoffHz = cut;
+    res.limited = below > 0 && res.highRatio < 0.002 && cut <= 9000;
+    return res;
+  }
+
+  function finishVoiceRecording(silentAborted) {
+    clearInterval(C.timer); C.timer = 0;
+    VOICE.recording = false; C.recording = false; VOICE.phase = 'idle';
+    $('btnRec').classList.remove('on'); $('timer').classList.remove('rec');
+    $('btnRecSettings').disabled = false;
+    if ($('selVoiceMic')) $('selVoiceMic').disabled = false;
+    setRefreshBusy(false, false);
+    var rate = VOICE.ctx ? VOICE.ctx.sampleRate : 48000;
+    var chunks = VOICE.chunks; VOICE.chunks = [];
+    var durMs = performance.now() - VOICE.recStart;
+    var blob = encodeWav16(chunks, rate);
+    var bw = analyzeVoiceBandwidth(chunks, rate);
+    var ti = voiceTrackInfo();
+    var silent = silentAborted || VOICE.nonzero === 0 || VOICE.peak < SILENCE_LIN;
+    var take = {
+      id: 't' + Date.now(), ts: Date.now(), title: current ? current.title : 'Take', scriptId: current ? current.id : '',
+      kind: 'voice', mime: 'audio/wav', type: 'audio/wav', size: blob.size, duration: VOICE.samples / rate * 1000 || durMs,
+      sampleRate: rate, bits: 16, channels: 1, peakDb: dbOf(VOICE.peak), silent: silent, bandwidth: bw,
+      mic: ti.label || '', capture: VOICE.captureMode, saved: false, blob: blob
+    };
+    lastTake = take;
+    idbPut(take).then(function () { refreshTakeCount(); }).catch(function () { toast('Couldn\'t store the take locally — save it now!'); });
+    $('timer').textContent = '0:00';
+    if (!silentAborted) openReview(take);
+    updateVoiceInfo();
+    return take;
+  }
+
   /* ================= recording ================= */
   var wake = null;
   function lockWake() {
@@ -577,12 +1043,32 @@
   function fmtT(ms) { var s = Math.floor(ms / 1000); return Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0'); }
 
   function onRecordButton() {
-    if (S.prompterOnly) { setPaused(!P.paused); return; }
+    unlockVoiceCtx();                                   // inside the tap: Chrome autoplay policy
+    if (voiceOnly()) { onVoiceRecordButton(); return; }
     if (C.busy) return;
     if (C.recording) { stopRecording(); return; }
-    if (!C.stream) { startCamera().then(function () { if (C.stream) beginCountdown(); }); return; }
+    if (!C.stream) {
+      startCamera().then(function () {
+        if (C.stream) beginCountdown();
+        else if (voiceOnly()) { toast('No camera — recording voice only'); beginVoiceFlow(); }   // camera failed -> voice-only
+      });
+      return;
+    }
     beginCountdown();
   }
+  function onVoiceRecordButton() {
+    if (VOICE.phase === 'precheck' || VOICE.phase === 'countdown') { cancelVoicePending(); return; }
+    if (VOICE.recording) { stopVoiceRecording(); return; }
+    if (!$('silenceWarn').hidden) return;
+    beginVoiceFlow();
+  }
+  function cancelVoicePending() {
+    clearTimeout(VOICE.countdownTimer); VOICE.phase = 'idle'; VOICE.pre = null;
+    $('count').hidden = true; $('micCheck').hidden = true;
+    C.busy = false; setRefreshBusy(false, false);
+    stopVoiceMic(); updateVoiceInfo('cancelled');
+  }
+
   function beginCountdown() {
     C.busy = true;
     setRefreshBusy(false, true);
@@ -650,6 +1136,11 @@
   function ext(type) { return /mp4/.test(type) ? 'mp4' : /webm/.test(type) ? 'webm' : 'mov'; }
   function fileName(t) {
     var d = new Date(t.ts), p = function (n) { return String(n).padStart(2, '0'); };
+    if (t.kind === 'voice') {
+      // '<script title> - voice - <date time>.wav'
+      var vt = (t.title || 'take').replace(/[\\/:*?"<>|]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 80) || 'take';
+      return vt + ' - voice - ' + d.getFullYear() + '-' + p(d.getMonth() + 1) + '-' + p(d.getDate()) + ' ' + p(d.getHours()) + '-' + p(d.getMinutes()) + '.wav';
+    }
     var base = (t.title || 'take').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 40) || 'take';
     return base + '-' + d.getFullYear() + p(d.getMonth() + 1) + p(d.getDate()) + '-' + p(d.getHours()) + p(d.getMinutes()) + p(d.getSeconds()) + '.' + ext(t.type);
   }
@@ -658,13 +1149,46 @@
     reviewTake = t;
     if (reviewURL) URL.revokeObjectURL(reviewURL);
     reviewURL = URL.createObjectURL(t.blob);
-    var v = $('revVideo'); v.src = reviewURL; v.load();
+    var v = $('revVideo'), au = $('revAudio'), stats = $('revStats');
+    if (t.kind === 'voice') {
+      v.hidden = true; try { v.pause(); } catch (e) {} v.removeAttribute('src');
+      au.hidden = false; au.src = reviewURL; au.load();
+      showVoiceStats(t, stats);
+      $('revInfo').textContent = 'WAV · ' + Math.round((t.sampleRate || 0) / 1000 * 10) / 10 + ' kHz · 16-bit mono · ' + (t.size / 1048576).toFixed(1) + ' MB' + (t.mic ? ' · ' + t.mic : '') + (t.saved ? ' · saved ✓' : '');
+      $('revNote').textContent = 'Tap Save / Share and pick Google Drive (or Files) to put the WAV in your Voice Studio folder. Download file saves it to Downloads. It stays in 🎞 Saved takes until you delete it.';
+      $('review').hidden = false;
+      unlockWake();
+      return;
+    }
+    v.hidden = false; au.hidden = true; au.removeAttribute('src'); stats.hidden = true;
+    v.src = reviewURL; v.load();
     $('revInfo').textContent = (t.w || '?') + '×' + (t.h || '?') + ' @' + t.fps + 'fps · ' + t.mime + ' · ' + (t.size / 1048576).toFixed(1) + ' MB · ' + fmtT(t.duration) + (t.saved ? ' · saved ✓' : '');
     $('revNote').textContent = isIOS ? 'On iPhone choose “Save Video” in the share sheet to put it in Photos.' : 'Share or download the file; it stays here until you delete it.';
     $('review').hidden = false;
     unlockWake();
   }
-  function closeReview() { $('review').hidden = true; $('revVideo').pause(); if (!$('rec').hidden) lockWake(); }
+  function showVoiceStats(t, el) {
+    var bw = t.bandwidth || {};
+    var lines = [];
+    lines.push('<div><b>Length:</b> ' + fmtT(t.duration) + '</div>');
+    lines.push('<div><b>Peak level:</b> ' + fmtDb(t.peakDb == null ? -Infinity : t.peakDb) + '</div>');
+    var cls = '';
+    if (t.silent) {
+      cls = 'bad';
+      lines.push('<div><b>⚠️ SILENT TAKE.</b> No sound was captured. Do not upload this for training — check the mic and record again.</div>');
+    } else if (bw.tooShort) {
+      lines.push('<div><b>Bandwidth:</b> too short to judge.</div>');
+    } else if (bw.limited) {
+      cls = 'warn';
+      lines.push('<div><b>⚠️ Bandwidth: looks band-limited.</b> Very little energy above 8 kHz (sound fades out around ' + (Math.round((bw.cutoffHz || 0) / 100) / 10) + ' kHz). Check the mic / recording path before doing more sections.</div>');
+    } else {
+      lines.push('<div><b>Bandwidth:</b> full range ✓ (energy above 8 kHz present, content up to about ' + (Math.round((bw.cutoffHz || 0) / 100) / 10) + ' kHz).</div>');
+    }
+    el.className = 'revstats' + (cls ? ' ' + cls : '');
+    el.innerHTML = lines.join('');
+    el.hidden = false;
+  }
+  function closeReview() { $('review').hidden = true; $('revVideo').pause(); if ($('revAudio')) { try { $('revAudio').pause(); } catch (e) {} } if (!$('rec').hidden) lockWake(); }
   function downloadTake(t) {
     var a = document.createElement('a'); a.href = URL.createObjectURL(t.blob); a.download = fileName(t); document.body.appendChild(a); a.click();
     setTimeout(function () { URL.revokeObjectURL(a.href); a.remove(); }, 4000);
@@ -711,8 +1235,10 @@
         var li = document.createElement('li'); li.className = 'take';
         li.innerHTML = '<div><b></b> <span class="sv"></span></div><div class="tm"></div><div class="tb"></div>';
         li.querySelector('b').textContent = t.title;
-        li.querySelector('.sv').textContent = t.saved ? 'SAVED' : 'NOT SAVED YET';
-        li.querySelector('.tm').textContent = new Date(t.ts).toLocaleString() + ' · ' + fmtT(t.duration) + ' · ' + (t.size / 1048576).toFixed(1) + ' MB · ' + (t.w || '?') + '×' + (t.h || '?') + ' ' + t.type.replace('video/', '');
+        li.querySelector('.sv').textContent = (t.saved ? 'SAVED' : 'NOT SAVED YET') + (t.silent ? ' · ⚠️ SILENT' : (t.bandwidth && t.bandwidth.limited ? ' · ⚠️ band-limited?' : ''));
+        li.querySelector('.tm').textContent = t.kind === 'voice'
+          ? new Date(t.ts).toLocaleString() + ' · ' + fmtT(t.duration) + ' · ' + (t.size / 1048576).toFixed(1) + ' MB · 🎙 voice WAV ' + Math.round((t.sampleRate || 0) / 1000) + ' kHz · peak ' + fmtDb(t.peakDb == null ? -Infinity : t.peakDb)
+          : new Date(t.ts).toLocaleString() + ' · ' + fmtT(t.duration) + ' · ' + (t.size / 1048576).toFixed(1) + ' MB · ' + (t.w || '?') + '×' + (t.h || '?') + ' ' + t.type.replace('video/', '');
         var tb = li.querySelector('.tb');
         function btn(txt, fn) { var b = document.createElement('button'); b.textContent = txt; b.onclick = fn; tb.appendChild(b); }
         btn('▶ Review', function () { $('takes').hidden = true; openReview(t); });
@@ -736,17 +1262,33 @@
     setTimeout(measure, 120);
   }
   function leaveRecord() {
-    if (C.recording) { stopRecording(); }
+    if (VOICE.recording) stopVoiceRecording();
+    else if (C.recording) { stopRecording(); }
+    if (VOICE.phase === 'precheck' || VOICE.phase === 'countdown') cancelVoicePending();
+    stopVoiceMic(); hideSilenceWarn();
     stopLoop(); stopCamera(); unlockWake();
   }
   function syncMode(initial) {
-    $('nocam').hidden = !S.prompterOnly;
-    cam.hidden = S.prompterOnly;
-    $('timer').hidden = S.prompterOnly; $('meter').hidden = S.prompterOnly; $('btnFlip').hidden = S.prompterOnly;
-    if ($('framebar')) $('framebar').hidden = S.prompterOnly;
-    $('btnRec').classList.toggle('nocamplay', S.prompterOnly);
+    var vo = voiceOnly();
+    $('nocam').hidden = !vo;
+    $('nocam').textContent = '';   // the voice bar carries the hint; avoids text peeking out behind the controls
+    cam.hidden = vo;
+    $('timer').hidden = false; $('meter').hidden = false; $('btnFlip').hidden = vo;
+    if ($('framebar')) $('framebar').hidden = vo;
+    if ($('voicebar')) $('voicebar').hidden = !vo;
+    $('btnRec').classList.remove('nocamplay');
+    $('btnRec').classList.toggle('voicemode', vo);
+    $('btnRec').setAttribute('aria-label', vo ? 'Record voice only' : 'Record');
     $('inPrompterOnly').checked = S.prompterOnly;
-    if (S.prompterOnly) { stopCamera(); updateInfo(); hideWarn(); } else if (!$('rec').hidden) startCamera();
+    if (vo) {
+      if (S.prompterOnly) { VOICE.noCamera = false; stopCamera(); }
+      updateVoiceInfo(); listVoiceMics(); hideWarn();
+    } else {
+      if (VOICE.recording) stopVoiceRecording();
+      if (VOICE.phase === 'precheck' || VOICE.phase === 'countdown') cancelVoicePending();
+      stopVoiceMic();
+      if (!$('rec').hidden) startCamera();
+    }
   }
 
   /* ================= settings UI ================= */
@@ -771,7 +1313,15 @@
     $('selFmt').onchange = function () { S.fmt = this.value; saveS(); };
     $('selCount').onchange = function () { S.count = +this.value; saveS(); };
     $('selCam').onchange = function () { S.camId = this.value; saveS(); if ($('selLens')) $('selLens').value = this.value; };
-    $('selMic').onchange = function () { S.micId = this.value; saveS(); };
+    $('selMic').onchange = function () { S.micId = this.value; saveS(); listVoiceMics(); };
+    if ($('selVoiceMic')) $('selVoiceMic').onchange = function () {
+      S.micId = this.value; saveS();
+      if ($('selMic')) $('selMic').value = S.micId;
+      if (VOICE.recording) { toast('Mic change applies to the next take'); return; }
+      stopVoiceMic(); updateVoiceInfo('mic changed');
+    };
+    $('btnSilenceRetry').onclick = function () { hideSilenceWarn(); if (voiceOnly() && !$('rec').hidden) beginVoiceFlow(); };
+    $('btnSilenceClose').onclick = function () { hideSilenceWarn(); stopVoiceMic(); };
     $('btnApplyCam').onclick = function () { $('settings').hidden = true; if (!$('rec').hidden) startCamera(); };
     [].forEach.call(document.querySelectorAll('.closeSheet'), function (b) { b.onclick = function () { b.closest('.sheet').hidden = true; }; });
     [].forEach.call(document.querySelectorAll('.sheet'), function (s) { s.addEventListener('click', function (e) { if (e.target === s) s.hidden = true; }); });
@@ -844,6 +1394,9 @@
     window.addEventListener('hashchange', route);
     window.addEventListener('resize', function () { measure(); });
     window.addEventListener('pagehide', function () { stopCamera(); });
+    document.addEventListener('visibilitychange', function () {
+      if (document.visibilityState === 'visible' && VOICE.ctx && VOICE.ctx.state !== 'running' && (VOICE.recording || VOICE.phase === 'precheck')) { try { VOICE.ctx.resume(); } catch (e) {} }
+    });
     if (navigator.mediaDevices && navigator.mediaDevices.addEventListener) navigator.mediaDevices.addEventListener('devicechange', listDevices);
     if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(function () {});
     refreshTakeCount();
@@ -851,6 +1404,8 @@
     if ('serviceWorker' in navigator && location.protocol !== 'file:') navigator.serviceWorker.register('sw.js').catch(function () {});
   }
   // test hook (read-only helpers for the headless tests)
-  window.__tp = { state: function () { return { S: S, C: { recording: C.recording, mime: C.mime, busy: C.busy }, P: { pos: P.pos, paused: P.paused }, hidden: Array.from(hiddenLocal), showHidden: showHidden }; }, takes: idbAll, hide: hideScript, unhide: unhideScript, refresh: refreshApp };
+  window.__tp = { state: function () { return { S: S, C: { recording: C.recording, mime: C.mime, busy: C.busy }, P: { pos: P.pos, paused: P.paused }, hidden: Array.from(hiddenLocal), showHidden: showHidden }; },
+    voice: function () { return { phase: VOICE.phase, recording: VOICE.recording, captureMode: VOICE.captureMode, ctxState: VOICE.ctx && VOICE.ctx.state, sampleRate: VOICE.ctx && VOICE.ctx.sampleRate, samples: VOICE.samples, peak: VOICE.peak, nonzero: VOICE.nonzero, heardSound: VOICE.heardSound, voiceOnly: voiceOnly(), noCamera: VOICE.noCamera, track: voiceTrackInfo().settings, trackMuted: voiceTrackInfo().muted }; },
+    takes: idbAll, hide: hideScript, unhide: unhideScript, refresh: refreshApp };
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init); else init();
 })();

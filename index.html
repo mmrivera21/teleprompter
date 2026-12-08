@@ -39,7 +39,12 @@
 <!-- ============ RECORD / PROMPTER ============ -->
 <section id="rec" class="view" hidden>
   <video id="cam" playsinline muted autoplay></video>
-  <div id="nocam" class="nocam" hidden>Prompter only (no camera)</div>
+  <div id="nocam" class="nocam" hidden></div>
+
+  <div id="voicebar" class="voicebar" hidden>
+    <label class="micpick" id="voiceMicWrap" hidden>🎙 Mic <select id="selVoiceMic" aria-label="Microphone"></select></label>
+    <span id="voiceHint" class="voicehint">Tap the big red button to record a voice-only WAV</span>
+  </div>
 
   <div class="topbar">
     <div class="toprow">
@@ -62,6 +67,24 @@
   </div>
 
   <div id="count" class="countdown" hidden></div>
+  <div id="micCheck" class="miccheck" hidden><div class="miccheck-title">Checking mic…</div><div class="miccheck-meter"><i id="micCheckBar"></i></div><div id="micCheckDb" class="miccheck-db"></div></div>
+
+  <div id="silenceWarn" class="silencewarn" hidden role="alertdialog" aria-modal="true">
+    <div class="silencebox">
+      <div class="silence-icon">🔇</div>
+      <h2>No sound is reaching the mic</h2>
+      <p id="silenceMsg">No sound is reaching the mic: check the mic or close other apps using it</p>
+      <ul class="silencetips">
+        <li>Close other apps that might be using the mic (recorder apps, calls, Meet/Zoom).</li>
+        <li>Pick the right mic (Maono) in the 🎙 Mic list, or in ⚙️ Settings → Microphone.</li>
+        <li>Say something or tap the mic while it checks.</li>
+      </ul>
+      <div class="silencebtns">
+        <button type="button" id="btnSilenceRetry" class="btn primary">Try again</button>
+        <button type="button" id="btnSilenceClose" class="btn">Close</button>
+      </div>
+    </div>
+  </div>
   <div id="warn" class="warn" hidden></div>
 
   <div class="bottom">
@@ -93,6 +116,8 @@
 <section id="review" class="view overlay" hidden>
   <div class="revbox">
     <video id="revVideo" playsinline controls></video>
+    <audio id="revAudio" controls hidden></audio>
+    <div id="revStats" class="revstats" hidden></div>
     <div id="revInfo" class="revinfo"></div>
     <div class="revbtns">
       <button id="btnShare" class="btn primary">Save / Share</button>
@@ -123,7 +148,7 @@
       </div>
     </div>
     <div class="grp">
-      <label class="row chk"><span>Prompter only (no camera)</span><input id="inPrompterOnly" type="checkbox"></label>
+      <label class="row chk"><span>Prompter only (no camera) — big button records voice only (WAV)</span><input id="inPrompterOnly" type="checkbox"></label>
       <label class="row">Camera <select id="selCam"></select></label>
       <label class="row">Microphone <select id="selMic"></select></label>
       <label class="row">Format
