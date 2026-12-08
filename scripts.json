@@ -1,6 +1,6 @@
 {
- "generated": "2026-12-08T22:26:53Z",
- "count": 71,
+ "generated": "2026-12-08T22:28:51Z",
+ "count": 72,
  "scripts": [
   {
    "id": "thriller-jacket",
@@ -17,6 +17,14 @@
    "added": "2026-12-08T22:26:53Z",
    "words": 155,
    "text": "[Look straight into the lens, eyebrows up, lean in slightly] {cue:lean-in}{excited}This summer, thieves hit a truck at Amsterdam's airport, / and got away with {cue:wide-eyes}more than fifteen million euros in electronics.{/}↓\n\n[Slow down, hold up one hand like you're counting cash] {cue:slow-down}{serious}The load came from the U.S. // {cue:fingers}That works out to {cue:eyebrows}about sixteen million dollars.↓{/}\n\n[Shake head, half smile] {cue:shake-head}{funny}And here's the wild part. // Nobody heard a word about it / until this week.↓{/}\n\n[Calm, explain with open palms] {cue:palms-up}{calm}Dutch crime site Crime Station broke the story on Monday. After that, / the Dutch public prosecutor's office confirmed it. // The theft was at Schiphol airport, / and Crime Station says it included computer chips and smartphones.{/}\n\n[Lower voice, look side to side like you're sharing a secret] {cue:lower-voice}{whisper}Authorities kept it quiet for months, / to protect the investigation.↓{/}\n\n[Eyebrows up, point at camera] {cue:eyebrows}{tense}In October, they arrested one suspect. // {cue:point}And prosecutors say / more arrests could still come.↓{/}\n\n[Deadpan stare, hold the beat] {cue:pause-stare}{serious}And the loot? // {cue:deadpan}None of it has been found.↓{/}\n\n[Lean in, small shrug] {cue:lean-in}{calm}Crime Station calls it / the biggest cargo theft from a truck / in Dutch history. / How they pulled it off? // {cue:shrug}Still not public.{/}\n\n[Point toward the comments, half smile] {cue:point-comments}{excited}So where's sixteen million dollars in chips and phones right now?↑ / Tell me in the comments.↓{/}"
+  },
+  {
+   "id": "massachusetts-fight-club",
+   "title": "Massachusetts \"fight club\": Abington spray foam warehouse kickboxing event (Dec 5, 2026)",
+   "date": "2026-12-08",
+   "added": "2026-12-08T22:28:51Z",
+   "words": 183,
+   "text": "[Look straight into the lens, eyebrows up, nostalgic half-smile] {cue:eyebrows}{excited}Remember when people started real fight clubs / after watching the movie?↑ // {cue:lean-in}Looks like it's starting again.↓{/}\n\n[Lean in, drop your voice a little] {cue:lean-in}{serious}Saturday night, in Abington, Massachusetts, / first responders got a call about a man / knocked unconscious / at a fight club.↓{/}\n\n[Wide eyes, gesture like you're opening a big door] {cue:wide-eyes}{tense}They showed up at a spray foam insulation warehouse, // and found a fighting ring / surrounded by hundreds of people.↓{/}\n\n[Count on your fingers, half smile] {cue:fingers}{funny}Referees, / prize belts, / a red carpet to the ring, / even almost a VIP section.↓{/}\n\n[Calm, open palms] {cue:palms-up}{calm}The owner says it was a kickboxing championship for a friend's gym, / a fundraiser, / with ten dollars to get in.↓{/}\n\n[Raise eyebrows, shake head slowly] {cue:eyebrows}{cue:shake-head}{tense}But no licenses. / No permits. // And the fire chief says / no sprinklers, / and walls covered in foam insulation.↓{/}\n\n[Slow down, serious face] {cue:slow-down}{serious}He said it could've been a replay of the Station nightclub fire, / if not worse. / That fire killed one hundred people.↓{/}\n\n[Deadpan, air quotes] {cue:deadpan}{funny}The owner insists, / \"This is not a fight club.\"↓ // Police say they used the words / because that's how the caller reported it.↓{/}\n\n[Scoot back, laugh a little] {cue:scoot-back}{cue:laugh}{funny}But then police themselves said, / \"Someone is going to have to talk about fight club.\"↓{/}\n\n[Lower voice, look side to side like sharing a secret] {cue:lower-voice}{whisper}Rule number one, guys.↓{/}\n\n[Lean in, point toward the comments] {cue:lean-in}{cue:point-comments}{excited}Fight club, / or a kickboxing show that skipped the paperwork?↑ / Tell me in the comments.↓{/}"
   },
   {
    "id": "el-translation-skit",
