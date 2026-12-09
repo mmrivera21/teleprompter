@@ -63,9 +63,13 @@ button{font:inherit;color:inherit;background:none;border:0;padding:0;cursor:poin
 
 .prompt{position:absolute;left:0;right:0;top:calc(var(--safe-t) + 66px);height:var(--ph);z-index:4;
   background:linear-gradient(rgba(0,0,0,var(--panel)),rgba(0,0,0,var(--panel)) 80%,rgba(0,0,0,0));}
+.prompt.haslead{background:rgba(0,0,0,var(--panel));}
 .scroller{position:absolute;inset:0;overflow-y:auto;scrollbar-width:none;touch-action:pan-y;
   -webkit-mask-image:linear-gradient(transparent 0,#000 8%,#000 80%,transparent 100%);mask-image:linear-gradient(transparent 0,#000 8%,#000 80%,transparent 100%)}
 .scroller::-webkit-scrollbar{display:none}
+/* with a top space: no bottom fade (the panel ends in a clean edge above the countdown), paused tag in the blank top space */
+.prompt.haslead .pausedtag{bottom:auto;top:6px;left:8px;right:auto}
+.prompt.haslead .scroller{-webkit-mask-image:none;mask-image:none}
 .content{padding:calc(var(--ph-pad,10px)) 16px 60vh;font-size:var(--font);line-height:1.32;font-weight:600;text-shadow:0 0 4px #000,0 1px 6px #000,0 0 12px #000;position:relative}
 .mirror .content{transform:scaleX(-1)}
 .para{margin:0 0 .75em}
@@ -102,6 +106,18 @@ button{font:inherit;color:inherit;background:none;border:0;padding:0;cursor:poin
 @keyframes flashin{0%{opacity:0;transform:translateX(-50%) scale(.7)}12%{opacity:1;transform:translateX(-50%) scale(1.08)}22%{transform:translateX(-50%) scale(1)}80%{opacity:1}100%{opacity:0}}
 
 .countdown{position:absolute;inset:0;z-index:12;display:flex;align-items:center;justify-content:center;font:900 190px system-ui;color:#fff;background:rgba(0,0,0,.35);text-shadow:0 0 30px #000}
+/* countdown before the scroll starts: big number in the lower part of the screen, below the opening lines */
+.countdown.scrollhold{flex-direction:column;justify-content:flex-start;padding-top:60%;background:none}
+.countdown.scrollhold b{display:block;font:900 var(--cdn,150px)/1 system-ui,Roboto,sans-serif;color:#fff;min-width:170px;text-align:center;padding:6px 26px;border-radius:34px;background:rgba(0,0,0,.55);border:4px solid rgba(255,255,255,.85);text-shadow:0 0 30px #000;animation:cdpop .9s ease-out}
+.countdown.scrollhold span{margin-top:10px;font:800 var(--cdl,20px)/1.2 system-ui,Roboto,sans-serif;color:#fff;background:rgba(0,0,0,.55);padding:5px 14px;border-radius:16px;text-shadow:0 0 10px #000}
+.countdown.scrollhold.seethru b{background:rgba(0,0,0,.35);border-color:rgba(255,255,255,.6)}
+@keyframes cdpop{0%{transform:scale(1.25);opacity:.4}30%{transform:scale(1);opacity:1}100%{transform:scale(1);opacity:1}}
+/* blank top space before line 1 */
+.lead{display:block;width:100%;height:0;pointer-events:none}
+.leadpreview{position:relative;height:90px;margin:4px 0 10px;border-radius:10px;border:1px solid var(--line);background:linear-gradient(#1b1d23,#0c0d10);overflow:hidden}
+.leadpreview i{position:absolute;left:0;right:0;top:28%;height:0;border-top:2px dashed #ffd23f}
+.leadpreview span{position:absolute;right:8px;top:4px;transform:translateY(4px);font-size:11px;color:#ffd23f;font-weight:700}
+.leadpreview::before{content:'top of screen';position:absolute;left:8px;top:4px;font-size:11px;color:#8e929c}
 .warn{position:absolute;left:12px;right:12px;top:calc(var(--safe-t) + 70px);z-index:14;padding:12px 14px;border-radius:12px;background:#4a1212;border:1px solid #ff6b6b;font-size:14px}
 .warn button{margin-top:8px;padding:8px 12px;border-radius:10px;background:#fff;color:#000;font-weight:700}
 

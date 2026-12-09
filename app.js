@@ -7,8 +7,12 @@
   var M = window.TPMarkup;
   var $ = function (id) { return document.getElementById(id); };
   var DEF = { wpm: 160, font: 34, height: 44, bg: 55, mirror: false, colors: true, dirs: true, cues: 'on',
-              prompterOnly: false, facing: 'user', camId: '', micId: '', fmt: 'auto', br: 10, count: 3, fit: 'contain' };
+              prompterOnly: false, facing: 'user', camId: '', micId: '', fmt: 'auto', br: 10, count: 3, fit: 'contain',
+              lead: 28 };          // lead: blank space above line 1, % of the screen height (keeps line 1 below a top recording bubble)
   var S = Object.assign({}, DEF, load('tp.settings', {}));
+  S.count = countdownSafe(S.count); S.lead = leadSafe(S.lead);
+  function countdownSafe(v) { var n = Math.round(+v); return isFinite(n) && v !== null && v !== '' ? Math.max(0, Math.min(10, n)) : DEF.count; }
+  function leadSafe(v) { var n = Math.round(+v); return isFinite(n) && v !== null && v !== '' ? Math.max(0, Math.min(60, n)) : DEF.lead; }
   function load(k, d) { try { var v = JSON.parse(localStorage.getItem(k)); return v == null ? d : v; } catch (e) { return d; } }
   function save(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} }
   function saveS() { save('tp.settings', S); }
@@ -241,13 +245,14 @@
   function openScript(id) { location.hash = '#/s/' + encodeURIComponent(id); }
 
   /* ================= prompter ================= */
+  var SC = { active: false, timer: 0, token: 0 };   // countdown before the scroll starts (see scrollCountdown)
   var P = { pos: 0, paused: true, last: 0, raf: 0, cueEls: [], cueY: [], flashed: -1, contentH: 0, programmatic: 0, userScrolling: false };
   var sc, content;
 
   function applyLook() {
     var root = document.documentElement.style;
     root.setProperty('--font', S.font + 'px');
-    root.setProperty('--ph', S.height + '%');
+    root.setProperty('--ph', S.height + '%');   // layoutLead() may extend it so the opening lines fit below the top space
     root.setProperty('--panel', (S.bg / 100).toString());
     $('prompt').className = 'prompt ' + (S.colors ? 'colors' : 'plain') + (S.mirror ? ' mirror' : '') + (S.dirs ? '' : ' nodirs') + ' cues-' + S.cues;
     $('sVal').textContent = S.wpm + ' wpm';
@@ -262,17 +267,79 @@
   }
   function renderScriptText() {
     M.render(content, current.text);
+    ensureLead();
     P.pos = 0; sc.scrollTop = 0; P.flashed = -1;
     measure();
   }
+  /* ----- top space before line 1 (blank lead-in) -----
+     S.lead = where line 1 starts, in % of the screen height measured from the top of the screen.
+     The spacer is the first child of #content, so it scrolls away with the text. */
+  var leadEl = null;
+  function ensureLead() {
+    if (!content) return null;
+    if (!leadEl) { leadEl = $('lead') || document.createElement('div'); leadEl.id = 'lead'; leadEl.className = 'lead'; leadEl.setAttribute('aria-hidden', 'true'); }
+    if (content.firstChild !== leadEl) content.insertBefore(leadEl, content.firstChild);
+    return leadEl;
+  }
+  /* top edge of the lowest controls (bottom bar, and the voice-only mic bar when shown) */
+  function controlsTop(H) {
+    var bottom = document.querySelector('.bottom');
+    var limit = bottom ? bottom.getBoundingClientRect().top : H * 0.75;
+    if ($('voicebar') && !$('voicebar').hidden) limit = Math.min(limit, $('voicebar').getBoundingClientRect().top);
+    return limit - 12;
+  }
+  function screenH() { return window.innerHeight || document.documentElement.clientHeight || 800; }
+  function layoutLead() {
+    var el = ensureLead(); if (!el) return;
+    var prompt = $('prompt');
+    var H = screenH();
+    var pct = leadSafe(S.lead);
+    updateLeadPreview(pct);
+    if (!prompt || $('rec').hidden) return;
+    var pr = prompt.getBoundingClientRect();
+    var panelTop = pr.top;                                // top of the text panel on screen (the panel itself doesn't scroll)
+    var pad = parseFloat(getComputedStyle(content).paddingTop) || 0;
+    var limit = controlsTop(H);
+    P.limit = limit;
+    // never push line 1 so low that fewer than ~2 lines stay visible above the controls
+    var maxLineY = Math.max(panelTop + pad, limit - 2.2 * S.font * 1.32);
+    var target = Math.min(H * pct / 100, maxLineY);
+    el.style.height = Math.max(0, Math.round(target - panelTop - pad)) + 'px';
+    prompt.classList.toggle('haslead', el.offsetHeight > 0);
+    // with a top space, stretch the text panel down to just above the controls so the opening
+    // lines (and the lines that follow) are fully visible below it; top space 0 = old layout
+    var baseH = H * S.height / 100;
+    // keep room under the panel for the big countdown number (none when the countdown is 0)
+    var cd = countdownBoxSize();
+    var minSlot = cd ? Math.round(Math.min(76, cd.h * 0.55)) + 12 : 0;   // smallest countdown number + gap
+    // keep at least ~3 lines visible below line 1 ...
+    var need = target + 6.5 * S.font * 1.32 - panelTop;
+    var room = limit - minSlot - panelTop;
+    var ph = el.offsetHeight > 0 ? Math.max(baseH, Math.min(need, room)) : baseH;
+    ph = Math.min(ph, limit - panelTop);
+    // ... and never push line 1 so low that fewer than ~2.5 lines fit above the panel bottom
+    var maxT = panelTop + ph - 2.6 * S.font * 1.32;
+    if (target > maxT) {
+      target = Math.max(panelTop + pad, maxT);
+      el.style.height = Math.max(0, Math.round(target - panelTop - pad)) + 'px';
+    }
+    document.documentElement.style.setProperty('--ph', (ph / H * 100).toFixed(2) + '%');
+  }
+  function updateLeadPreview(pct) {
+    var m = $('leadPreviewMark'); if (m) m.style.top = pct + '%';
+    var t = document.querySelector('.leadpreview span'); if (t) { t.style.top = pct + '%'; }
+  }
+
   function measure() {
+    layoutLead();
     if (!content || !current) return;
     P.cueEls = [].slice.call(content.querySelectorAll('.cue'));
     var top = content.getBoundingClientRect().top - sc.scrollTop;
     P.cueY = P.cueEls.map(function (e) { return e.getBoundingClientRect().top - content.getBoundingClientRect().top; });
     var pad = parseFloat(getComputedStyle(content).paddingTop) || 0;
     var padB = parseFloat(getComputedStyle(content).paddingBottom) || 0;
-    P.contentH = Math.max(1, content.scrollHeight - pad - padB);
+    var leadH = leadEl ? leadEl.offsetHeight : 0;
+    P.contentH = Math.max(1, content.scrollHeight - pad - padB - leadH);   // spacer doesn't count as script
     P.maxScroll = Math.max(0, sc.scrollHeight - sc.clientHeight);
   }
   function pxPerSec() { return (P.contentH / Math.max(1, current.words)) * (S.wpm / 60); }
@@ -309,6 +376,7 @@
     clearTimeout(flashCue._t); flashCue._t = setTimeout(function () { f.hidden = true; }, 1450);
   }
   function setPaused(p) {
+    if (!p && SC.active) p = true;          // countdown running: the scroll stays still until it ends
     P.paused = p; P.last = 0; if (!p) P.endHit = false;
     $('pausedTag').hidden = !p;
     $('btnPlay').textContent = p ? '▶' : '⏸';
@@ -579,7 +647,7 @@
     GUARD_MS: 3000,         // silence allowed after the recording starts
     ctx: null, stream: null, src: null, node: null, sink: null, workletReady: null, captureMode: '',
     chunks: [], samples: 0, recording: false, peak: 0, nonzero: 0, heardSound: false, silentRun: 0,
-    recStart: 0, lastPcmAt: 0, guardTimer: 0, pre: null, phase: 'idle', countdownTimer: 0, countdownLeft: 0,
+    recStart: 0, lastPcmAt: 0, guardTimer: 0, pre: null, phase: 'idle', countdownTimer: 0, countdownLeft: 0, guardExtra: 0,
     meterPeak: 0, noCamera: false, lastTrack: null, silentTake: null
   };
   var SILENCE_LIN = Math.pow(10, VOICE.SILENCE_DB / 20);
@@ -847,17 +915,10 @@
   }
   function hideSilenceWarn() { $('silenceWarn').hidden = true; }
 
-  /* ----- countdown (same 3-2-1 as video) then start ----- */
+  /* ----- mic check passed: start recording now, then count down before the scroll starts ----- */
   function voiceCountdown() {
-    VOICE.phase = 'countdown';
-    var n = +S.count, box = $('count');
-    function step() {
-      if (VOICE.phase !== 'countdown') { box.hidden = true; return; }
-      if (n <= 0) { box.hidden = true; startVoiceRecording(); return; }
-      box.textContent = n; box.hidden = false; n--;
-      VOICE.countdownTimer = setTimeout(step, 1000);
-    }
-    step();
+    startVoiceRecording();
+    if (VOICE.recording) scrollCountdown();
   }
 
   function beginVoiceFlow() {
@@ -880,12 +941,13 @@
     VOICE.chunks = []; VOICE.samples = 0; VOICE.peak = 0; VOICE.nonzero = 0; VOICE.heardSound = false; VOICE.silentRun = 0;
     VOICE.recStart = performance.now(); VOICE.lastPcmAt = performance.now();
     VOICE.recording = true; VOICE.phase = 'recording'; C.recording = true; C.busy = false;
+    VOICE.guardExtra = countdownSecs() * 1000;
     $('btnRec').classList.add('on'); $('timer').classList.add('rec');
     C.timer = setInterval(function () { $('timer').textContent = fmtT(performance.now() - VOICE.recStart); voiceWatchdog(); }, 250);
     $('btnRecSettings').disabled = true;
     if ($('selVoiceMic')) $('selVoiceMic').disabled = true;
     setRefreshBusy(false, true);
-    P.pos = Math.min(P.pos, P.maxScroll); setPaused(false);
+    P.pos = Math.min(P.pos, P.maxScroll); setPaused(true);   // scroll waits for the countdown
     lockWake(); updateVoiceInfo('REC');
   }
 
@@ -895,7 +957,8 @@
     if (VOICE.ctx && VOICE.ctx.state !== 'running') { try { VOICE.ctx.resume(); } catch (e) {} }
     var rate = VOICE.ctx ? VOICE.ctx.sampleRate : 48000;
     var sinceStart = performance.now() - VOICE.recStart;
-    if (!VOICE.heardSound && sinceStart >= VOICE.GUARD_MS) {
+    // the countdown before scrolling is time he may be waiting silently, so the 3 s guard starts after it
+    if (!VOICE.heardSound && sinceStart >= VOICE.GUARD_MS + VOICE.guardExtra) {
       var ti = voiceTrackInfo();
       var why = VOICE.samples === 0 ? 'No audio arrived from the microphone in the first 3 seconds.'
         : VOICE.nonzero === 0 ? 'The first 3 seconds are pure digital silence (every sample is 0).'
@@ -908,12 +971,14 @@
 
   function voiceGuardTrip(detail) {
     if (!VOICE.recording) return;
+    cancelScrollCountdown(true);
     var take = finishVoiceRecording(true);
     setPaused(true);
     showSilenceWarn(detail + (take ? ' This silent take was kept in 🎞 Saved takes, marked SILENT, in case you want to check it.' : ''));
   }
 
   function stopVoiceRecording() {
+    cancelScrollCountdown(true);
     if (!VOICE.recording) return;
     finishVoiceRecording(false);
     setPaused(true);
@@ -1069,17 +1134,71 @@
     stopVoiceMic(); updateVoiceInfo('cancelled');
   }
 
-  function beginCountdown() {
-    C.busy = true;
-    setRefreshBusy(false, true);
-    if (C.ac && C.ac.state === 'suspended') C.ac.resume();
-    var n = +S.count;
-    var box = $('count');
+  /* ================= countdown before the SCROLL starts (recording already running) =================
+     Recording starts as soon as the big button is tapped (after the mic check in voice-only mode).
+     The script stays still, with line 1 below the top space, while big numbers count down; when they
+     reach 0 the scroll starts. The numbers are a plain DOM overlay on top of the preview and the file
+     is recorded straight from the camera stream, so they are never in the recorded video. */
+  function countdownSecs() { return countdownSafe(S.count); }
+  function isLandscape() { return window.innerWidth > screenH(); }
+  /* natural size of the big countdown number, smaller in landscape */
+  function countdownBoxSize() {
+    if (countdownSafe(S.count) <= 0) return null;
+    var H = screenH(), k = isLandscape() ? 0.6 : 1;
+    var num = Math.min(120 * k, H * 0.15);
+    return { num: num, h: num + 20 };    // number + its border/padding
+  }
+  /* Start the countdown right under the text panel (never on the opening lines) and shrink it if the
+     space down to the controls is small. If there is almost no space, it becomes see-through. */
+  function placeCountdown(box) {
+    var prompt = $('prompt'), cd = countdownBoxSize();
+    if (!prompt || !cd) return;
+    var H = screenH();
+    var panelBottom = prompt.getBoundingClientRect().bottom;
+    var limit = controlsTop(H);
+    var top = panelBottom + 8;
+    var gap = limit - top;
+    var scale = Math.max(0.4, Math.min(1, (gap - 4) / cd.h));
+    box.classList.toggle('seethru', gap < cd.h * 0.6);
+    box.style.paddingTop = Math.max(0, Math.round(top)) + 'px';
+    box.style.paddingBottom = '0px';
+    box.style.setProperty('--cdn', Math.round(cd.num * scale) + 'px');
+  }
+
+  function scrollCountdown() {
+    cancelScrollCountdown(false);
+    var n = countdownSecs(), box = $('count'), token = ++SC.token;
+    setPaused(true);
+    if (n <= 0) { box.hidden = true; setPaused(false); return; }
+    SC.active = true;
+    box.classList.add('scrollhold');
+    placeCountdown(box);
     function step() {
-      if (n <= 0) { box.hidden = true; C.busy = false; startRecording(); return; }
-      box.textContent = n; box.hidden = false; n--; setTimeout(step, 1000);
+      if (token !== SC.token) return;
+      if (n <= 0) {
+        SC.active = false; box.hidden = true; box.classList.remove('scrollhold');
+        if (C.recording || VOICE.recording) setPaused(false);
+        return;
+      }
+      box.innerHTML = '';
+      var num = document.createElement('b'); num.textContent = String(n);
+      box.appendChild(num);
+      box.hidden = false;
+      n--;
+      SC.timer = setTimeout(step, 1000);
     }
     step();
+  }
+  function cancelScrollCountdown(pause) {
+    SC.token++; clearTimeout(SC.timer); SC.timer = 0;
+    if (SC.active) { SC.active = false; if (pause) setPaused(true); }
+    var box = $('count'); box.hidden = true; box.classList.remove('scrollhold');
+  }
+
+  function beginCountdown() {
+    if (C.ac && C.ac.state === 'suspended') C.ac.resume();
+    startRecording();
+    if (C.recording) scrollCountdown();
   }
   function startRecording() {
     if (!C.stream || !window.MediaRecorder) { showWarn('Recording isn\'t supported in this browser. Use a recorder app and Prompter only.'); return; }
@@ -1099,11 +1218,12 @@
     C.timer = setInterval(function () { $('timer').textContent = fmtT(performance.now() - C.t0); }, 250);
     $('btnFlip').disabled = true; $('btnRecSettings').disabled = true;
     setRefreshBusy(false, true);
-    // scroll starts together with the recording
-    P.pos = Math.min(P.pos, P.maxScroll); setPaused(false);
+    // recording starts now; the scroll starts after the countdown (scrollCountdown)
+    P.pos = Math.min(P.pos, P.maxScroll); setPaused(true);
     lockWake(); updateInfo('REC');
   }
   function stopRecording() {
+    cancelScrollCountdown(true);
     if (!C.rec || C.rec.state === 'inactive') return;
     try { C.rec.requestData(); } catch (e) {}
     C.rec.stop();
@@ -1262,6 +1382,7 @@
     setTimeout(measure, 120);
   }
   function leaveRecord() {
+    cancelScrollCountdown(true);
     if (VOICE.recording) stopVoiceRecording();
     else if (C.recording) { stopRecording(); }
     if (VOICE.phase === 'precheck' || VOICE.phase === 'countdown') cancelVoicePending();
@@ -1309,9 +1430,10 @@
     function segSync() { [].forEach.call(seg.children, function (b) { b.classList.toggle('on', b.getAttribute('data-v') === S.cues); }); }
     seg.addEventListener('click', function (e) { var v = e.target.getAttribute && e.target.getAttribute('data-v'); if (v) { S.cues = v; saveS(); segSync(); applyLook(); } });
     segSync();
-    $('selFmt').value = S.fmt; $('selCount').value = String(S.count);
+    $('selFmt').value = S.fmt;
     $('selFmt').onchange = function () { S.fmt = this.value; saveS(); };
-    $('selCount').onchange = function () { S.count = +this.value; saveS(); };
+    range('inCount', 'oCount', 'count', function (v) { return v > 0 ? v + ' s' : 'none'; });
+    range('inLead', 'oLead', 'lead', function (v) { return v + '% of screen'; });
     $('selCam').onchange = function () { S.camId = this.value; saveS(); if ($('selLens')) $('selLens').value = this.value; };
     $('selMic').onchange = function () { S.micId = this.value; saveS(); listVoiceMics(); };
     if ($('selVoiceMic')) $('selVoiceMic').onchange = function () {
