@@ -1,6 +1,6 @@
 {
- "generated": "2026-12-11T12:28:21Z",
- "count": 75,
+ "generated": "2026-12-11T14:32:05Z",
+ "count": 76,
  "scripts": [
   {
    "id": "punch-tribute",
@@ -9,6 +9,14 @@
    "added": "2026-12-11T12:28:21Z",
    "words": 219,
    "text": "{cue:slow-down}{sad}2026 is about to end, / and I can't believe that it's gonna end on this low note.↓{/} //\n{cue:pause-stare}{serious}Today, / the world lost Punch.↓{/}\n\n{calm}He was born in July 2025 at a zoo in Japan. / His mom couldn't care for him, / and the rest of the troop pushed him away.↓ / So his keepers gave him a stuffed orangutan... // and he never let it go.↓{/} {sad}That little toy became his mom, / his blanket, / his whole world.↓{/} {cue:lean-in}{sad}Millions of us watched him drag it everywhere, / and somehow... // we all saw a little piece of ourselves in him.↓{/}\n\n{cue:half-smile}{calm}And the monkey nobody wanted to hold / grew up to be the one holding the new babies.↓ / The zoo filmed him hugging and grooming a tiny newcomer.{/} {sad}Punch made sure no other monkey coming in felt alone / or isolated, / and that they all felt loved / and accepted.↓{/}\n\n{cue:lower-voice}{sad}On Wednesday, / he stopped eating. / Vets treated him for a suspected intestinal infection, / but on Friday / he got worse.↓ / His keepers tried CPR... // and just after noon, / Punch was gone.↓ // He was only sixteen months old.↓{/} {sad}Sixteen months... // and he taught the whole world how to love.↓{/}\n\n{cue:pause-stare}{serious}He could have been the monkey that changed the world.↓{/} //\n{cue:nod}{sad}Maybe he already did.↓{/}\n\n{cue:slow-down}{sad}The zoo laid his orangutan right beside him, / one last time.↓ // Rest easy, Punch.↓ // You were never alone.↓{/}"
+  },
+  {
+   "id": "nutribullet-recall",
+   "title": "Nutribullet blender recall (Dec 11, 2026)",
+   "date": "2026-12-11",
+   "added": "2026-12-11T14:32:05Z",
+   "words": 207,
+   "text": "[Lean in, serious] {cue:lean-in}{serious}If you've got a Nutribullet in your kitchen, / stop.↓{/} // {excited}Before your next smoothie, / {cue:hand-up}flip it over, / because 31.5 million of these just got recalled.↓{/}\n\n[Calm] {calm}The Consumer Product Safety Commission announced it on December 10th. / It covers the Nutribullet 600 and 900 series personal blenders, / {cue:point}the ones with 600W or 900W stamped on the bottom.{/}\n\n[Raise eyebrows] {cue:eyebrows}{tense}The problem?↑ // If the rim of the cup is damaged, / the blender can build up pressure, / and the cup and blade can {cue:wide-eyes}blast apart.↓{/}\n\n[Count on fingers] {cue:fingers}{serious}The company says it's gotten more than 1,350 reports since 2012, / and over 330 people got cut or burned.{/} // {cue:slow-down}{sad}Hands, / arms, / even faces.↓{/}\n\n[Point toward comments] {cue:point-comments}{excited}Has yours ever gotten hot or made a weird noise on you?↑ / Tell me in the comments.{/}\n\n[Calm] {calm}These were sold at Walmart, / Target, / Home Depot, / Best Buy, / Sam's Club, / Amazon, / and more, / from 2012 all the way to last month.↓{/}\n\n[Hold up phone] {cue:hold-phone}{calm}So check the rim of your cup. / If you see a dent or a notch, / stop using it, / snap a photo, / and upload it on the recall site at nutribullet.com for a free replacement cup.{/} {cue:shake-head}{serious}And don't toss it until they approve the photo.↓{/}\n\n[Point at camera] {cue:point}{excited}So go flip yours over right now, / because if you've got a Nutribullet in your kitchen... // follow for more.{/}"
   },
   {
    "id": "batch-2026-12-09--story-1",
