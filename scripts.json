@@ -1,14 +1,30 @@
 {
- "generated": "2026-12-14T04:21:46Z",
- "count": 84,
+ "generated": "2026-12-15T06:51:12Z",
+ "count": 83,
  "scripts": [
   {
-   "id": "denton-mayhill-breakout",
-   "title": "Denton Hospital Breakout: Checked In for Help, Not Allowed to Leave",
-   "date": "2026-12-13",
-   "added": "2026-12-14T04:20:33Z",
-   "words": 226,
-   "text": "{cue:lean-in}{excited}Imagine if you voluntarily checked into a clinic for depression, / and then when you felt better, / they refused to let you leave.↓{/} {serious}That's what happened to this girl in Denton, Texas.{/} //\n\n{cue:eyebrows}{calm}This viral clip isn't San Antonio. / It's Mayhill Hospital in Denton.{/}\n\n{calm}WFAA reported she checked in voluntarily one Friday night in 2017. / By the next day, she wanted to leave. {tense}She said staff warned her that signing the form to go would get her put on a hold.{/}\n\n{calm}Under Texas law, voluntary patients who ask to leave generally must be released.{/}\n\n{tense}By Monday, her doctor had signed her discharge, / but she still wasn't let go.↓{/} {serious}That afternoon, when her mom tried to photograph her wristband, a staff member jumped up to stop her. // Then things got physical.{/} {tense}{cue:speed-up}Her dad ended up pinned under staff as the family ran for the exit.{/} {excited}But they got out.↓{/}\n\n{calm}Her mom believes they kept her for the family's good insurance.{/}\n\n{calm}Mayhill denied wrongdoing, saying discharge can be denied if a patient might harm themselves or others. / Her dad's assault charge was later dropped, according to the family's lawsuit.{/}\n\n{cue:lower-voice}{sad}If you're struggling, call or text 988.{/}\n\n{cue:point-comments}{excited}So what do you think?↑ Should her parents have handled it that way?↑ Tell me in the comments.{/}\n\n{cue:slow-down}{serious}Imagine checking yourself in for help, / and then not being allowed to leave.↓ Follow for more.{/}"
+   "id": "batch-2026-12-14--story-1",
+   "title": "A small Oklahoma town lost its whole police force after an officer pepper-sprayed and tased a 70-year-old…",
+   "date": "2026-12-14",
+   "added": "2026-12-15T06:51:12Z",
+   "words": 183,
+   "text": "A small town in Oklahoma just lost its entire police department in under a week... and it all started with a speeding stop on a 70-year-old woman.\n\nThis is Howe, Oklahoma. Less than a thousand people. December 6th, an officer pulls over a 70-year-old woman for going 40 in a 25. Her license is suspended over some unpaid fines, so he tells her she's going to jail.\n\nOn the body camera, she's crying. She says she just wants to call her son to come get the car. And the officer pepper-sprays her... and then tases her. More than once.\n\nHonestly, was any of that necessary? Tell me what you think in the comments.\n\nShe got checked out at the hospital and released. But the video got out, and within days the officer resigned. Then the chief.\n\nThen every officer they had. The Choctaw Nation sent the case to the FBI, and now the town is deciding if it should even have a police department.\n\nAll from a speeding stop on a 70-year-old woman. Follow for more."
+  },
+  {
+   "id": "batch-2026-12-14--story-2",
+   "title": "Police say a crew hacked people's Amazon accounts, had the orders sent to Whole Foods, and shipped nearly…",
+   "date": "2026-12-14",
+   "added": "2026-12-15T06:51:12Z",
+   "words": 193,
+   "text": "If you have an Amazon account, listen up... because police say a crew was getting into people's accounts, buying AirPods on their dime, and shipping it all to China.\n\nSo in October, a woman in Wisconsin sees orders on her Amazon account she never made. And they're being delivered to a Whole Foods pickup spot... in Pennsylvania. So she calls the police there.\n\nQuick question: has a random order ever shown up on your account? Tell me in the comments.\n\nDetectives start watching that Whole Foods, and they see a guy load about 30 packages into his car. They follow it to a warehouse in Delaware, and inside there are thousands of packages being repacked to ship overseas.\n\nSo far they've recovered over $860,000 in Apple products, $80,000 in Macy's gift cards, plus Sephora stuff. The DA says it's going to be in the millions. Five people are charged.\n\nAnd the reason they got caught? People called the police, not just their bank. So tonight, check your orders and your saved addresses.\n\nBecause police say a crew was getting into Amazon accounts and shipping it all to China. Follow for more."
+  },
+  {
+   "id": "batch-2026-12-14--story-3",
+   "title": "TheraTears multi-use dry-eye drops recalled because the maker can't guarantee they're sterile (U.S. retailers)",
+   "date": "2026-12-14",
+   "added": "2026-12-15T06:51:12Z",
+   "words": 251,
+   "text": "If you use eye drops for dry eyes, go grab the bottle right now... because TheraTears multi-use drops are being recalled, and the maker can't guarantee they're sterile.\n\nThis was announced Friday. The company behind TheraTears is pulling the multi-use bottles: TheraTears Dry Eye Therapy, the half-ounce and the one-ounce, and TheraTears Extra Dry Eye Therapy, the half-ounce.\n\nHere's why. The FDA inspected the factory that makes them last month and found problems, and now they can't reliably show these drops are sterile. And drops that aren't sterile can give you an eye infection.\n\nAre you a daily eye drop person? Drop a comment, because I am too.\n\nSo here's what you do. Stop using it. Flip the bottle over, find the lot number on the back label, and take a clear photo of it.\n\nThat photo is how you get your full refund. Then throw it out. Or take it back to the store.\n\nBecause if you use dry eye drops, the bottle in your bag could be one of the recalled ones. Follow for more.\n\n(Note for Marcos: the \"I am too\" line is a placeholder. Cut it if it's not true for you.)\n\nHow viewers check: Match the UPC and lot number on the back label against the SpartanNash notice (https://www.spartannash.com/recall/recall-12-11-2026/) or the Tops recall page. Refund by sending Medtech a photo of the back label (800-443-4908, medicalaffairs@prestigebrands.com, prestigebrands.com/contact)."
   },
   {
    "id": "batch-2026-12-13--story-1",
@@ -59,22 +75,6 @@
    "text": "[Look up, amazed] People in Southern California looked up on Friday morning and saw a house. A real house. Floating in the sky under more than 600 balloons.\n\n[Hold up phone with the launch video] This is Lake Skinner, near Temecula. About six in the morning. Campers and fishermen are getting ready to hit the water, and this thing just lifts off.\n\n[Smile] Yep. That's the house from Up. In real life.\n\n[Deadpan] One guy told CBS he had to wake everybody up to make sure he was seeing straight.\n\n[Count on fingers] It's a project from YouTuber Michelle Khare and her show Challenge Accepted, with pro balloon pilot Jonathan Trappe. They were going for a world record, the longest flight ever on helium balloons, and they were aiming for Arizona.\n\n[Lean in] Volunteers stayed up all night filling the balloons. And at sunrise, up it goes, drifting over the mountains and into the Coachella Valley by the afternoon.\n\n[Slow down] But after about eight hours in the air... it came down early. It landed safely near the Salton Sea, in a town called Thermal. No Arizona this time.\n\n[Point toward comments] So be honest. Would you get in that house? Tell me in the comments, and tell me where you're from.\n\n[Point at camera] Follow for more."
   },
   {
-   "id": "tiktok-zt5ucdejg",
-   "title": "STITCH: He Walked Away Like It Was Over",
-   "date": "2026-12-11",
-   "added": "2026-12-11T23:03:44Z",
-   "words": 182,
-   "text": "[STITCH POINT: the cropped original clip plays FIRST, from 0:00 to 0:05. Do not read during the clip. Start reading here, right after the clip ends.]\n[On camera, medium shot. Lean in toward the lens, eyebrows up.]\n{cue:lean-in}{cue:eyebrows}{excited}He thought walking away meant it was *over.* / {cue:pause-stare}It *wasn't.*↓{/}\n\n[Scoot back a little. Calm, serious.]\n{cue:scoot-back}{calm}This security camera footage comes from Sorocaba, Brazil. / {tense}A man punches his ex-girlfriend in the *face,* / right in front of another woman standing there with her.{/} {calm}Then he turns and walks off, / like *nothing* happened.↓{/}\n\n[Beat. Lean in.]\n{cue:lean-in}{tense}But he comes *back.* // He goes at her *again,* / and when the other woman steps in to stop him, / he hits *her* too.↓{/}\n\n[Gesture toward the side, like someone arriving.]\n{calm}So one of them calls the young woman's *father.* / And within *minutes,* / {cue:point}Dad pulls up to that same parking lot.{/} {cue:lower-voice}{serious}According to Brazilian news reports, / he brought a *baseball bat.*↓{/}\n\n[Hands up, palms out. Careful tone.]\n{cue:palms-up}{serious}The cameras show him going straight at the man who hit his daughter. / The man ends up on the *ground,* / and other people come running in.{/}\n\n[Nod.]\n{cue:nod}{calm}Police *arrested* the man accused of hitting the two women. / The ex-girlfriend, who's 22, had a fractured jaw. / And police were still looking into how far her *father* went.↓{/}\n\n[Look straight into the lens.]\n{cue:point-comments}{excited}So I want to know: / if that was *your* daughter, / what would *you* have done?↑ // Tell me in the *comments,* / and *follow* for more stories like this.↓{/}"
-  },
-  {
-   "id": "punch-tribute",
-   "title": "Punch the monkey tribute (Dec 11, 2026)",
-   "date": "2026-12-11",
-   "added": "2026-12-11T12:28:21Z",
-   "words": 219,
-   "text": "{cue:slow-down}{sad}2026 is about to end, / and I can't believe that it's gonna end on this low note.↓{/} //\n{cue:pause-stare}{serious}Today, / the world lost Punch.↓{/}\n\n{calm}He was born in July 2025 at a zoo in Japan. / His mom couldn't care for him, / and the rest of the troop pushed him away.↓ / So his keepers gave him a stuffed orangutan... // and he never let it go.↓{/} {sad}That little toy became his mom, / his blanket, / his whole world.↓{/} {cue:lean-in}{sad}Millions of us watched him drag it everywhere, / and somehow... // we all saw a little piece of ourselves in him.↓{/}\n\n{cue:half-smile}{calm}And the monkey nobody wanted to hold / grew up to be the one holding the new babies.↓ / The zoo filmed him hugging and grooming a tiny newcomer.{/} {sad}Punch made sure no other monkey coming in felt alone / or isolated, / and that they all felt loved / and accepted.↓{/}\n\n{cue:lower-voice}{sad}On Wednesday, / he stopped eating. / Vets treated him for a suspected intestinal infection, / but on Friday / he got worse.↓ / His keepers tried CPR... // and just after noon, / Punch was gone.↓ // He was only sixteen months old.↓{/} {sad}Sixteen months... // and he taught the whole world how to love.↓{/}\n\n{cue:pause-stare}{serious}He could have been the monkey that changed the world.↓{/} //\n{cue:nod}{sad}Maybe he already did.↓{/}\n\n{cue:slow-down}{sad}The zoo laid his orangutan right beside him, / one last time.↓ // Rest easy, Punch.↓ // You were never alone.↓{/}"
-  },
-  {
    "id": "nutribullet-recall",
    "title": "Nutribullet blender recall (Dec 11, 2026)",
    "date": "2026-12-11",
@@ -105,14 +105,6 @@
    "added": "2026-12-09T14:20:35Z",
    "words": 215,
    "text": "[Lean in, half grin] {cue:lean-in}{cue:half-smile}{excited}There's a bridge in England that trucks hit *so often*, / it's officially Britain's *\"most bashed\"* bridge.{/} // {funny}And this weekend, / it got a truck full of *Christmas pies*.↓{/}\n\n[Hold up phone with the photos] {cue:hold-phone}{calm}This is the railway bridge over the A5, / Watling Street, / near a town called Hinckley. / Saturday night, / just after ten, / police get reports a truck, / a lorry over there, / has hit it.{/} {cue:deadpan}{funny}*Again.*↓{/}\n\n[Count on fingers] {cue:fingers}{calm}By one-thirty in the morning, / the road's closed, / and the truck has dumped its load.{/} {funny}And the load?↑ // *Mince pies.* / All over the road.↓{/}\n\n[Deadpan] {cue:deadpan}{funny}If you don't know, / a mince pie is a little British Christmas pastry. / Very festive. // *Not great on asphalt.*↓{/}\n\n[Raise eyebrows] {cue:eyebrows}{excited}Here's the crazy part.{/} {calm}Network Rail, / the company that runs Britain's train tracks, / says this bridge got hit *twenty-six times* in one year.{/} {funny}The year before?↑ // *Twenty-two.*↓{/}\n\n[Point toward comments] {cue:point-comments}{excited}So be honest. / Is that on the *drivers*... // or on the *bridge*?↑ / Tell me in the comments.{/}\n\n[Serious] {serious}A local councillor told the BBC it was mince pies this time, / but it could've been *medical equipment*, / and it could've been a lot more serious.{/} {calm}There's a plan to lower the road under the bridge, / but it's *still* under review.↓{/}\n\n[Calm] {calm}The road opened back up just after three a.m.↓{/}\n\n[Point at camera] {cue:point}{excited}*Follow* for more. // Because there's a bridge in England that trucks hit so often...{/}"
-  },
-  {
-   "id": "thriller-jacket",
-   "title": "Michael Jackson \"Thriller\" jacket sells for $13.3 million",
-   "date": "2026-12-08",
-   "added": "2026-12-08T18:59:10Z",
-   "words": 198,
-   "text": "[Look into the lens, hold up one finger] {cue:eyebrows}{excited}Michael Jackson thought his Thriller jacket would have to be destroyed.↓ // {cue:lean-in}Instead, it just sold for {cue:wide-eyes}thirteen point three million dollars.↓{/}\n\n{calm}{cue:fingers}Only two of these jackets were made for the video. / One was shredded on purpose for the zombie scenes. {cue:point}The other one, the clean one, / is what he wore when he wasn't a zombie.{/}\n\n{calm}{cue:lean-in}According to the auction house, / he gave that clean one to his costume designers, / Michael Bush and Dennis Tompkins, / and asked them to make a pattern so they could build copies for his tours. {cue:pause-stare}{serious}He assumed that meant destroying the original.↓{/}\n\n{funny}{cue:half-smile}They figured out how to do it without wrecking it. // So he gave them the jacket as a thank you, / and {cue:lower-voice}wrote inside the lining, / \"To Bush and Dennis, / all my love, / Michael Jackson.\"↓{/}\n\n{excited}In twenty eleven, that same jacket sold for {cue:fingers}one point eight million dollars. // {cue:lean-in}On Monday, in Abu Dhabi, it went for thirteen point three million, / to a buyer nobody has named. {cue:eyebrows}That's more than seven times as much.↓{/}\n\n{calm}{cue:shrug}One outlet called it / the most expensive garment from a music video / ever sold at auction.{/}\n\n{excited}{cue:point-comments}Would you pay thirteen million dollars for a jacket?↑ / Tell me in the comments.{/}"
   },
   {
    "id": "schiphol-chips-heist",
