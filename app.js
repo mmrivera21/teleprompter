@@ -453,15 +453,20 @@
         return next();
       });
     }
+    MICUI.fellBack = false;
     return next().then(function (stream) {
       VOICE.noCamera = false;
+      var at0 = stream.getAudioTracks()[0], as0 = {};
+      try { as0 = (at0 && at0.getSettings && at0.getSettings()) || {}; } catch (e) {}
+      if (S.micId && as0.deviceId && as0.deviceId !== S.micId && S.micId !== 'default') MICUI.fellBack = true;
       C.stream = stream; cam.srcObject = stream;
       var vt = stream.getVideoTracks()[0];
       var fm = vt && vt.getSettings && vt.getSettings().facingMode;
       cam.classList.toggle('front', fm ? fm === 'user' : S.facing === 'user');
       $('nocam').hidden = true; hideWarn();
       var p = cam.play(); if (p && p.catch) p.catch(function () {});
-      setupMeter(stream); setupZoom(vt); applyFit(); updateInfo(); listDevices();
+      setupMeter(stream); setupZoom(vt); applyFit(); updateInfo(); listDevices(); updateActiveMic();
+      if (MICUI.fellBack) { MICUI.fellBack = false; toast('The selected mic was not available, so the default mic is being used. Tap ↻ Refresh mics and pick it again.', 4500); }
       if (vt) vt.addEventListener('ended', function () { showWarn('Camera stopped (another app may be using it).'); });
     }).catch(function (err) {
       var msg = err && err.name === 'NotAllowedError' ? 'Camera/mic permission was blocked. Allow it in the browser/site settings, or use Prompter only.' : 'Couldn\'t start the camera: ' + (err && err.message || err);
@@ -474,6 +479,7 @@
     if (C.stream) { C.stream.getTracks().forEach(function (t) { t.stop(); }); C.stream = null; }
     if (cam) cam.srcObject = null;
     stopMeter();
+    updateActiveMic();
   }
   function showWarn(msg, offerPrompter) {
     var w = $('warn'); w.textContent = msg; w.hidden = false;
@@ -491,7 +497,7 @@
     var codec = mime ? mime.replace('video/', '').replace('codecs=', '').replace(/;/g, ' ') : 'no MediaRecorder';
     var zoomBit = (vs.zoom != null && isFinite(vs.zoom)) ? ' · ' + fmtZoom(vs.zoom) : '';
     el.textContent = (vs.width || '?') + '×' + (vs.height || '?') + ' @' + Math.round(vs.frameRate || 0) + 'fps' + zoomBit + ' · ' + codec +
-      ' · mic ' + (as.sampleRate ? Math.round(as.sampleRate / 1000) + 'kHz' : '?') +
+      ' · mic ' + (at && at.label ? shortMicLabel(at.label) + ' ' : '') + (as.sampleRate ? Math.round(as.sampleRate / 1000) + 'kHz' : '?') +
       (as.echoCancellation === false && as.noiseSuppression === false && as.autoGainControl === false ? ' raw' : ' (processing on!)') + (extra ? ' · ' + extra : '');
   }
 
@@ -528,7 +534,7 @@
   }
   function listDevices() {
     if (!navigator.mediaDevices || !navigator.mediaDevices.enumerateDevices) return;
-    navigator.mediaDevices.enumerateDevices().then(fillCamSelects).catch(function () {});
+    navigator.mediaDevices.enumerateDevices().then(function (ds) { fillCamSelects(ds); fillVoiceMicSelect(ds); updateActiveMic(); }).catch(function () {});
   }
 
   function fmtZoom(z) { return (Math.round(z * 10) / 10).toFixed(1).replace(/\.0$/, '') + '×'; }
@@ -699,7 +705,14 @@
     function next() {
       var exact = tries[i++];
       if (exact === undefined) {
-        if (S.micId) return Promise.reject(new Error('Could not open the selected microphone. Pick another mic in the 🎙 Mic list.'));
+        if (S.micId) {
+          // The saved mic is gone or refuses to open (e.g. USB-C receiver unplugged): use the default mic instead of failing.
+          var plain = { echoCancellation: false, noiseSuppression: false, autoGainControl: false, channelCount: { ideal: 1 }, sampleRate: { ideal: 48000 } };
+          MICUI.fellBack = true;
+          return navigator.mediaDevices.getUserMedia({ audio: plain, video: false }).catch(function () {
+            return navigator.mediaDevices.getUserMedia({ audio: true, video: false });
+          });
+        }
         return navigator.mediaDevices.getUserMedia({ audio: true, video: false });
       }
       return navigator.mediaDevices.getUserMedia({ audio: voiceAudioConstraints(exact), video: false }).catch(function (err) {
@@ -716,7 +729,7 @@
     try { if (VOICE.sink) VOICE.sink.disconnect(); } catch (e) {}
     VOICE.src = null; VOICE.node = null; VOICE.sink = null;
   }
-  function stopVoiceMic() {
+  function stopVoiceMic() { setTimeout(updateActiveMic, 0);
     voiceDisconnectGraph();
     if (VOICE.stream) { VOICE.stream.getTracks().forEach(function (t) { try { t.stop(); } catch (e) {} }); VOICE.stream = null; }
   }
@@ -837,10 +850,84 @@
     sel.textContent = '';
     var o = document.createElement('option'); o.value = ''; o.textContent = 'Default microphone'; sel.appendChild(o);
     ins.forEach(function (d, i) { var op = document.createElement('option'); op.value = d.deviceId; op.textContent = d.label || ('Microphone ' + (i + 1)); if (d.deviceId === S.micId) op.selected = true; sel.appendChild(op); });
-    if (S.micId && ins.length && !ins.some(function (d) { return d.deviceId === S.micId; })) S.micId = '';
+    var missing = !!(S.micId && ins.length && !ins.some(function (d) { return d.deviceId === S.micId; }));
+    if (missing) {
+      // Keep the choice visible (ids can change when a USB mic is replugged) instead of silently resetting to Default
+      var mo = document.createElement('option'); mo.value = S.micId; mo.textContent = (S.micLabel ? S.micLabel + ' ' : 'Saved mic ') + '(not connected?)';
+      sel.appendChild(mo);
+    }
     sel.value = S.micId || '';
-    if (wrap) wrap.hidden = !(voiceOnly() && real.length > 1);
+    if (wrap) wrap.hidden = !voiceOnly();
+    void real;
   }
+  /* ----- mic list refresh + "which mic is live" status -----
+     Android Chrome labels audio inputs by type ("Default", "Wired headset", "USB audio"...),
+     not by brand, so a USB-C DJI receiver rarely shows up as "DJI". Labels are also blank
+     until mic permission is granted. So: re-scan on plug/unplug, offer a manual refresh
+     (which asks for mic permission if labels are still hidden), and always show the label
+     of the audio track Chrome actually opened. */
+  var MICUI = { fellBack: false, busy: false };
+  function shortMicLabel(l) { l = String(l || '').trim(); return l.length > 28 ? l.slice(0, 27) + '…' : l; }
+  function isAndroid() { return /Android/i.test(navigator.userAgent || ''); }
+  function liveAudioTrack() {
+    var st = voiceOnly() ? VOICE.stream : C.stream;
+    var t = st && st.getAudioTracks && st.getAudioTracks()[0];
+    return t && t.readyState !== 'ended' ? t : null;
+  }
+  function updateActiveMic() {
+    var t = liveAudioTrack(), txt = '', warn = false;
+    if (t) {
+      var s = {}; try { s = (t.getSettings && t.getSettings()) || {}; } catch (e) {}
+      var bits = ['🎙 Live mic: ' + (t.label || '(unnamed)')];
+      if (s.sampleRate) bits.push((Math.round(s.sampleRate / 100) / 10) + ' kHz');
+      if (s.channelCount) bits.push(s.channelCount === 1 ? 'mono' : s.channelCount + ' ch');
+      if (t.muted) { bits.push('MUTED'); warn = true; }
+      txt = bits.join(' · ');
+    } else if (voiceOnly() && !$('rec').hidden) {
+      txt = 'Mic opens when you tap the red button — then this shows which mic is live.';
+    }
+    ['activeMic', 'activeMicSet'].forEach(function (id) {
+      var el = $(id); if (!el) return;
+      el.textContent = txt; el.hidden = !txt; el.classList.toggle('warn', warn);
+    });
+    var hint = $('micAndroidHint'); if (hint) hint.hidden = !isAndroid();
+  }
+  function micLabelsHidden(ds) {
+    var ins = ds.filter(function (d) { return d.kind === 'audioinput'; });
+    return !ins.length || ins.every(function (d) { return !d.label; });
+  }
+  function refreshMics(manual) {
+    if (!navigator.mediaDevices || !navigator.mediaDevices.enumerateDevices) { if (manual) toast('This browser cannot list microphones.'); return Promise.resolve(); }
+    if (MICUI.busy) return Promise.resolve();
+    MICUI.busy = true;
+    ['btnMicRefresh', 'btnMicRefreshSet'].forEach(function (id) { var b = $(id); if (b) b.classList.add('busy'); });
+    var asked = false;
+    return navigator.mediaDevices.enumerateDevices().then(function (ds) {
+      // Labels are blank until the mic has been allowed. A manual refresh is a user tap, so it may ask.
+      var recording = C.recording || VOICE.recording || VOICE.phase === 'precheck' || VOICE.phase === 'countdown';
+      if (!manual || !micLabelsHidden(ds) || recording || liveAudioTrack()) return ds;
+      asked = true;
+      return navigator.mediaDevices.getUserMedia({ audio: true, video: false }).then(function (tmp) {
+        tmp.getTracks().forEach(function (t) { t.stop(); });
+        return navigator.mediaDevices.enumerateDevices();
+      }).catch(function () { return ds; });
+    }).then(function (ds) {
+      fillCamSelects(ds); fillVoiceMicSelect(ds); updateActiveMic();
+      if (!manual) return;
+      var ins = ds.filter(function (d) { return d.kind === 'audioinput'; });
+      var names = ins.map(function (d) { return d.label; }).filter(Boolean);
+      if (micLabelsHidden(ds)) toast(asked ? 'Mic names are still hidden — allow the microphone for this site, then refresh again.' : 'Mic names are hidden until the mic is allowed.', 4000);
+      else toast('Found ' + ins.length + ' mic input' + (ins.length === 1 ? '' : 's') + ': ' + names.slice(0, 4).join(', '), 4000);
+    }).catch(function () { if (manual) toast('Could not refresh the mic list.'); }).then(function () {
+      MICUI.busy = false;
+      ['btnMicRefresh', 'btnMicRefreshSet'].forEach(function (id) { var b = $(id); if (b) b.classList.remove('busy'); });
+    });
+  }
+  function rememberMicLabel(sel) {
+    var o = sel && sel.options[sel.selectedIndex];
+    S.micLabel = S.micId && o ? o.textContent : '';
+  }
+
   function listVoiceMics() {
     if (!navigator.mediaDevices || !navigator.mediaDevices.enumerateDevices) return;
     navigator.mediaDevices.enumerateDevices().then(fillVoiceMicSelect).catch(function () {});
@@ -864,7 +951,8 @@
       }
       return attachVoiceGraph(stream);
     }).then(function () {
-      listDevices(); listVoiceMics(); updateVoiceInfo();
+      listDevices(); listVoiceMics(); updateVoiceInfo(); updateActiveMic();
+      if (MICUI.fellBack) { MICUI.fellBack = false; toast('The selected mic could not be opened, so the default mic is being used. Tap ↻ Refresh mics and pick it again.', 4500); }
       VOICE.pre = { samples: 0, blocks: 0, peak: 0, nonzero: 0, t0: performance.now() };
       return new Promise(function (resolve) {
         (function poll() {
@@ -1581,7 +1669,7 @@
     $('inPrompterOnly').checked = S.prompterOnly;
     if (vo) {
       if (S.prompterOnly) { VOICE.noCamera = false; stopCamera(); }
-      updateVoiceInfo(); listVoiceMics(); hideWarn();
+      updateVoiceInfo(); listVoiceMics(); hideWarn(); updateActiveMic();
     } else {
       if (VOICE.recording) stopVoiceRecording();
       if (VOICE.phase === 'precheck' || VOICE.phase === 'countdown') cancelVoicePending();
@@ -1613,9 +1701,10 @@
     range('inCount', 'oCount', 'count', function (v) { return v > 0 ? v + ' s' : 'none'; });
     range('inLead', 'oLead', 'lead', function (v) { return v + '% of screen'; });
     $('selCam').onchange = function () { S.camId = this.value; saveS(); if ($('selLens')) $('selLens').value = this.value; };
-    $('selMic').onchange = function () { S.micId = this.value; saveS(); listVoiceMics(); };
+    $('selMic').onchange = function () { S.micId = this.value; rememberMicLabel(this); saveS(); listVoiceMics(); };
+    ['btnMicRefresh', 'btnMicRefreshSet'].forEach(function (id) { var b = $(id); if (b) b.onclick = function () { refreshMics(true); }; });
     if ($('selVoiceMic')) $('selVoiceMic').onchange = function () {
-      S.micId = this.value; saveS();
+      S.micId = this.value; rememberMicLabel(this); saveS();
       if ($('selMic')) $('selMic').value = S.micId;
       if (VOICE.recording) { toast('Mic change applies to the next take'); return; }
       stopVoiceMic(); updateVoiceInfo('mic changed');
@@ -1676,7 +1765,7 @@
       if (confirm('Hide this script on this phone? It stays in the files; use Show hidden to bring it back.')) hideScript(current.id, true);
     };
     $('btnBack').onclick = function () { history.length > 1 ? history.back() : (location.hash = '#/'); };
-    $('btnSettings').onclick = $('btnRecSettings').onclick = function () { $('settings').hidden = false; listDevices(); };
+    $('btnSettings').onclick = $('btnRecSettings').onclick = function () { $('settings').hidden = false; listDevices(); updateActiveMic(); };
     $('btnLegend').onclick = function () { $('legend').hidden = false; };
     $('btnTakes').onclick = openTakes;
     $('btnRec').onclick = onRecordButton;
@@ -1697,7 +1786,11 @@
     document.addEventListener('visibilitychange', function () {
       if (document.visibilityState === 'visible' && VOICE.ctx && VOICE.ctx.state !== 'running' && (VOICE.recording || VOICE.phase === 'precheck')) { try { VOICE.ctx.resume(); } catch (e) {} }
     });
-    if (navigator.mediaDevices && navigator.mediaDevices.addEventListener) navigator.mediaDevices.addEventListener('devicechange', listDevices);
+    if (navigator.mediaDevices && navigator.mediaDevices.addEventListener) navigator.mediaDevices.addEventListener('devicechange', function () {
+      listDevices();
+      // USB-C mic plugged/unplugged: some phones fire this before the new input is ready, so scan again shortly after.
+      setTimeout(listDevices, 700); setTimeout(function () { listDevices(); updateActiveMic(); }, 2000);
+    });
     if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(function () {});
     refreshTakeCount();
     loadScripts().then(function () { route(); });

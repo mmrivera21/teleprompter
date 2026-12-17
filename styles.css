@@ -222,3 +222,18 @@ li.take .sv{color:var(--accent);font-size:11px;font-weight:800}
 .revstats.warn{background:#3a2a06;border-color:#e0a020;color:#ffe9b8}
 .revstats.bad{background:#3a0a0a;border-color:#ff3b3b;color:#ffd5d5}
 .silencedetail{font-size:14px!important;font-weight:500!important;color:#ffb3b3!important;margin:4px 0 6px!important}
+
+/* mic refresh + active mic status (USB-C mics on Android) */
+.voicebar .microw{display:flex;align-items:center;justify-content:center;gap:6px;flex-wrap:wrap;max-width:100%}
+.micrefresh{pointer-events:auto;border:1px solid rgba(255,255,255,.25);background:rgba(0,0,0,.6);color:#fff;border-radius:16px;padding:6px 10px;font-size:12px;font-weight:700;white-space:nowrap}
+.micrefresh:active{background:rgba(255,255,255,.15)}
+.micrefresh.busy{opacity:.5}
+.activemic{pointer-events:none;font:12px ui-monospace,Menlo,monospace;color:#9ff0c0;background:rgba(0,0,0,.55);border-radius:10px;padding:3px 8px;text-align:center;max-width:96%;overflow-wrap:anywhere}
+.activemic[hidden]{display:none!important}
+.activemic.warn{color:#ffd27a}
+.michint{pointer-events:none;font-size:11px;line-height:1.3;color:#9aa2b1;text-align:center;max-width:94%}
+.micsetrow .micset{display:flex;align-items:center;gap:6px;min-width:0}
+.micsetrow select{max-width:48vw}
+.micsetrow .micrefresh{background:#1b1d23;padding:6px 9px;font-size:14px}
+.activemic.setmic{text-align:left;margin:2px 0 4px}
+.michintset{margin-top:2px}

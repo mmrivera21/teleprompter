@@ -42,7 +42,12 @@
   <div id="nocam" class="nocam" hidden></div>
 
   <div id="voicebar" class="voicebar" hidden>
-    <label class="micpick" id="voiceMicWrap" hidden>🎙 Mic <select id="selVoiceMic" aria-label="Microphone"></select></label>
+    <div class="microw">
+      <label class="micpick" id="voiceMicWrap" hidden>🎙 Mic <select id="selVoiceMic" aria-label="Microphone"></select></label>
+      <button type="button" id="btnMicRefresh" class="micrefresh" aria-label="Refresh mics" title="Refresh mics">↻ Refresh mics</button>
+    </div>
+    <div id="activeMic" class="activemic" hidden></div>
+    <div id="micAndroidHint" class="michint">Android often lists a USB-C mic (e.g. DJI) as “Default”, “Wired headset” or “USB audio”. Pick it, tap the mic, and watch the level meter to confirm.</div>
     <span id="voiceHint" class="voicehint">Tap the big red button to record a voice-only WAV</span>
   </div>
 
@@ -152,7 +157,9 @@
     <div class="grp">
       <label class="row chk"><span>Prompter only (no camera) — big button records voice only (WAV)</span><input id="inPrompterOnly" type="checkbox"></label>
       <label class="row">Camera <select id="selCam"></select></label>
-      <label class="row">Microphone <select id="selMic"></select></label>
+      <label class="row micsetrow">Microphone <span class="micset"><select id="selMic"></select><button type="button" id="btnMicRefreshSet" class="micrefresh" aria-label="Refresh mics" title="Refresh mics">↻</button></span></label>
+      <div id="activeMicSet" class="activemic setmic" hidden></div>
+      <p class="note michintset">Android Chrome often lists a USB-C mic (e.g. DJI) as “Default”, “Wired headset” or “USB audio” instead of its brand name. Pick it, then check the level meter while talking into the mic.</p>
       <label class="row">Format
         <select id="selFmt"><option value="auto">Auto (MP4 if possible)</option><option value="mp4">MP4 (H.264)</option><option value="webm">WebM</option></select>
       </label>
