@@ -1229,6 +1229,180 @@
     C.rec.stop();
     setPaused(true);
   }
+  /* ================= MP4 duration fix (Android Chrome fragmented MP4) =================
+     Chrome on Android writes MP4 as fragments (moov + moof/mdat pairs) and leaves the
+     header durations wrong: mvhd says 0 and tkhd/mdhd hold only the FIRST fragment
+     (~3.4 s). Players that scan the fragments (desktop, ffprobe) show the full length,
+     but the Android gallery / Google Drive read the header and show ~3 seconds.
+     Fix: read only the small moov/moof boxes, add up every sample duration in the
+     fragments (tfdt + trun), and write the real totals into mvhd / tkhd / mdhd
+     (plus mehd if present). The media itself is not touched or re-encoded: the patched
+     file is the original bytes with a new moov spliced in. */
+  function mp4Read(blob, start, len) {
+    return blob.slice(start, start + len).arrayBuffer().then(function (b) { return new DataView(b); });
+  }
+  function mp4Type(dv, o) { return String.fromCharCode(dv.getUint8(o), dv.getUint8(o + 1), dv.getUint8(o + 2), dv.getUint8(o + 3)); }
+  /* list child boxes inside a DataView range */
+  function mp4Children(dv, start, end) {
+    var out = [], p = start;
+    while (p + 8 <= end) {
+      var sz = dv.getUint32(p), type = mp4Type(dv, p + 4), hdr = 8;
+      if (sz === 1) { if (p + 16 > end) break; sz = dv.getUint32(p + 8) * 4294967296 + dv.getUint32(p + 12); hdr = 16; }
+      else if (sz === 0) sz = end - p;
+      if (sz < hdr || p + sz > end) break;
+      out.push({ type: type, start: p, size: sz, body: p + hdr, end: p + sz });
+      p += sz;
+    }
+    return out;
+  }
+  function mp4Find(list, type) { for (var i = 0; i < list.length; i++) if (list[i].type === type) return list[i]; return null; }
+  /* walk top-level boxes by reading 16-byte headers only */
+  function mp4TopLevel(blob) {
+    var out = [], p = 0, size = blob.size;
+    function step() {
+      if (p + 8 > size) return Promise.resolve(out);
+      return mp4Read(blob, p, 16).then(function (dv) {
+        if (dv.byteLength < 8) return out;
+        var sz = dv.getUint32(0), type = mp4Type(dv, 4), hdr = 8;
+        if (sz === 1) { if (dv.byteLength < 16) return out; sz = dv.getUint32(8) * 4294967296 + dv.getUint32(12); hdr = 16; }
+        else if (sz === 0) sz = size - p;
+        if (sz < hdr || p + sz > size) return out;
+        out.push({ type: type, start: p, size: sz, body: p + hdr, end: p + sz });
+        p += sz;
+        return step();
+      });
+    }
+    return step();
+  }
+  function mp4U64(dv, o) { return dv.getUint32(o) * 4294967296 + dv.getUint32(o + 4); }
+
+  /* Returns { blob, changed, seconds } . Never rejects: on anything unexpected the original blob comes back. */
+  function fixMp4Durations(blob) {
+    var same = { blob: blob, changed: false };
+    if (!blob || !blob.size || blob.size < 16) return Promise.resolve(same);
+    var top;
+    return mp4Read(blob, 0, 12).then(function (dv) {
+      if (dv.byteLength < 12 || mp4Type(dv, 4) !== 'ftyp') return same;
+      return mp4TopLevel(blob).then(function (t) {
+        top = t;
+        var moov = mp4Find(top, 'moov');
+        var frags = top.filter(function (b) { return b.type === 'moof'; });
+        if (!moov || !frags.length || moov.size > 8 * 1048576) return same;   // not fragmented: leave as is
+        return mp4Read(blob, moov.start, moov.size).then(function (mv) {
+          var kids = mp4Children(mv, moov.body - moov.start, mv.byteLength);
+          var mvhd = mp4Find(kids, 'mvhd');
+          if (!mvhd) return same;
+          var movieTs = mv.getUint8(mvhd.body) === 1 ? mv.getUint32(mvhd.body + 20) : mv.getUint32(mvhd.body + 12);
+          if (!movieTs) return same;
+          var tracks = {}, trex = {};
+          kids.forEach(function (k) {
+            if (k.type === 'trak') {
+              var tk = mp4Children(mv, k.body, k.end), tkhd = mp4Find(tk, 'tkhd'), mdia = mp4Find(tk, 'mdia');
+              if (!tkhd || !mdia) return;
+              var mdhd = mp4Find(mp4Children(mv, mdia.body, mdia.end), 'mdhd');
+              if (!mdhd) return;
+              var id = mv.getUint8(tkhd.body) === 1 ? mv.getUint32(tkhd.body + 20) : mv.getUint32(tkhd.body + 12);
+              var ts = mv.getUint8(mdhd.body) === 1 ? mv.getUint32(mdhd.body + 20) : mv.getUint32(mdhd.body + 12);
+              tracks[id] = { ts: ts, end: 0, tkhd: tkhd, mdhd: mdhd };
+            } else if (k.type === 'mvex') {
+              mp4Children(mv, k.body, k.end).forEach(function (x) {
+                if (x.type === 'trex') trex[mv.getUint32(x.body + 4)] = mv.getUint32(x.body + 12);
+              });
+            }
+          });
+          // read each moof
+          var chain = Promise.resolve();
+          frags.forEach(function (fr) {
+            chain = chain.then(function () {
+              return mp4Read(blob, fr.start, fr.size).then(function (mf) {
+                mp4Children(mf, fr.body - fr.start, mf.byteLength).forEach(function (traf) {
+                  if (traf.type !== 'traf') return;
+                  var id = null, base = null, ddur = null, total = 0;
+                  mp4Children(mf, traf.body, traf.end).forEach(function (x) {
+                    var o = x.body;
+                    if (x.type === 'tfhd') {
+                      var fl = mf.getUint32(o) & 0xffffff; id = mf.getUint32(o + 4); o += 8;
+                      if (fl & 1) o += 8;
+                      if (fl & 2) o += 4;
+                      if (fl & 8) ddur = mf.getUint32(o);
+                    } else if (x.type === 'tfdt') {
+                      base = mf.getUint8(o) === 1 ? mp4U64(mf, o + 4) : mf.getUint32(o + 4);
+                    } else if (x.type === 'trun') {
+                      var f2 = mf.getUint32(o) & 0xffffff, cnt = mf.getUint32(o + 4); o += 8;
+                      if (f2 & 1) o += 4;
+                      if (f2 & 4) o += 4;
+                      for (var i = 0; i < cnt; i++) {
+                        if (f2 & 0x100) { total += mf.getUint32(o); o += 4; }
+                        else total += (ddur != null ? ddur : (trex[id] || 0));
+                        if (f2 & 0x200) o += 4;
+                        if (f2 & 0x400) o += 4;
+                        if (f2 & 0x800) o += 4;
+                      }
+                    }
+                  });
+                  var tr = tracks[id];
+                  if (!tr) return;
+                  var st = base != null ? base : tr.end;
+                  tr.end = Math.max(tr.end, st + total);
+                });
+              });
+            });
+          });
+          return chain.then(function () {
+            var movieDur = 0, ids = Object.keys(tracks);
+            ids.forEach(function (id) {
+              var tr = tracks[id];
+              if (!tr.ts || !tr.end) return;
+              tr.movieDur = Math.round(tr.end / tr.ts * movieTs);
+              movieDur = Math.max(movieDur, tr.movieDur);
+            });
+            if (!movieDur) return same;
+            var out = new Uint8Array(mv.byteLength); out.set(new Uint8Array(mv.buffer, mv.byteOffset, mv.byteLength));
+            var w = new DataView(out.buffer), changed = false;
+            function putDur(box, off, val) {
+              var v1 = w.getUint8(box.body) === 1;
+              if (v1) { if (mp4U64(w, box.body + off) !== val) { w.setUint32(box.body + off, Math.floor(val / 4294967296)); w.setUint32(box.body + off + 4, val >>> 0); changed = true; } }
+              else { if (val > 0xffffffff) return; if (w.getUint32(box.body + off) !== val) { w.setUint32(box.body + off, val); changed = true; } }
+            }
+            // mvhd: v0 duration at +16, v1 at +24 (after ver/flags)
+            putDur(mvhd, mvhd && w.getUint8(mvhd.body) === 1 ? 24 : 16, movieDur);
+            ids.forEach(function (id) {
+              var tr = tracks[id];
+              if (!tr.movieDur) return;
+              putDur(tr.tkhd, w.getUint8(tr.tkhd.body) === 1 ? 28 : 20, tr.movieDur);
+              putDur(tr.mdhd, w.getUint8(tr.mdhd.body) === 1 ? 24 : 16, tr.end);
+            });
+            var mvex = mp4Find(kids, 'mvex'), mehd = mvex && mp4Find(mp4Children(mv, mvex.body, mvex.end), 'mehd');
+            if (mehd) {
+              if (w.getUint8(mehd.body) === 1) { w.setUint32(mehd.body + 4, Math.floor(movieDur / 4294967296)); w.setUint32(mehd.body + 8, movieDur >>> 0); }
+              else if (movieDur <= 0xffffffff) w.setUint32(mehd.body + 4, movieDur);
+              changed = true;
+            }
+            if (!changed) return { blob: blob, changed: false, seconds: movieDur / movieTs };
+            var parts = [], pos = 0;
+            top.forEach(function (b) {
+              if (b.start > pos) parts.push(blob.slice(pos, b.start));
+              parts.push(b === moov ? new Blob([out]) : blob.slice(b.start, b.end));
+              pos = b.end;
+            });
+            if (pos < blob.size) parts.push(blob.slice(pos));
+            return { blob: new Blob(parts, { type: blob.type || 'video/mp4' }), changed: true, seconds: movieDur / movieTs };
+          });
+        });
+      });
+    }).catch(function () { return same; });
+  }
+  /* Patch a video take in place (also repairs older takes still in Saved takes). */
+  function fixTakeDuration(t) {
+    if (!t || t.kind === 'voice' || !t.blob || t.durFixed) return Promise.resolve(t);
+    if (!/mp4/i.test(t.type || t.mime || '')) return Promise.resolve(t);
+    return fixMp4Durations(t.blob).then(function (res) {
+      t.durFixed = true;
+      if (res.changed) { t.blob = res.blob; t.size = res.blob.size; t.durPatched = true; idbPut(t).catch(function () {}); }
+      return t;
+    }).catch(function () { return t; });
+  }
+
   var lastTake = null;
   function onRecorderStop() {
     clearInterval(C.timer); C.recording = false;
@@ -1246,8 +1420,10 @@
       saved: false, blob: blob
     };
     lastTake = take;
-    idbPut(take).then(function () { refreshTakeCount(); }).catch(function () { toast('Couldn\'t store the take locally — save it now!'); });
-    openReview(take);
+    // Save the raw take first so nothing is lost, then fix the MP4 header duration
+    // (Android Chrome leaves ~3 s in the header of its fragmented MP4 files).
+    var stored = idbPut(take).catch(function () { toast('Couldn\'t store the take locally — save it now!'); });
+    stored.then(function () { return fixTakeDuration(take); }).then(function () { refreshTakeCount(); openReview(take); }, function () { openReview(take); });
     $('timer').textContent = '0:00';
     updateInfo();
   }
@@ -1361,12 +1537,14 @@
           : new Date(t.ts).toLocaleString() + ' · ' + fmtT(t.duration) + ' · ' + (t.size / 1048576).toFixed(1) + ' MB · ' + (t.w || '?') + '×' + (t.h || '?') + ' ' + t.type.replace('video/', '');
         var tb = li.querySelector('.tb');
         function btn(txt, fn) { var b = document.createElement('button'); b.textContent = txt; b.onclick = fn; tb.appendChild(b); }
-        btn('▶ Review', function () { $('takes').hidden = true; openReview(t); });
-        btn('Save / Share', function () { shareTake(t); });
+        btn('▶ Review', function () { $('takes').hidden = true; fixTakeDuration(t).then(function () { openReview(t); }); });
+        btn('Save / Share', function () { shareTake(t); });   // already duration-fixed when the list opened
         btn('Delete', function () { if (confirm('Delete this take from the phone?' + (t.saved ? '' : '\n\nIt has NOT been saved yet.'))) idbDel(t.id).then(function () { openTakes(); refreshTakeCount(); }); });
         ul.appendChild(li);
       });
       $('takes').hidden = false;
+      // Repair header durations of older video takes in the background (no re-recording needed).
+      all.reduce(function (p, t) { return p.then(function () { return fixTakeDuration(t); }); }, Promise.resolve()).catch(function () {});
     });
   }
 
